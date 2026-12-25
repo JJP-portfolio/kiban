@@ -1,0 +1,90 @@
+value:
+  {
+    "chess960":
+      {
+        "user": { "name": "strategic09", "title": "IM", "id": "strategic09" },
+        "rating": 2172,
+        "gameId": "0MyeVHjG",
+        "color": "white",
+      },
+    "best":
+      {
+        "user": { "name": "Elfugitivo", "title": "GM", "id": "elfugitivo" },
+        "rating": 2959,
+        "gameId": "mXuxtXDA",
+        "color": "white",
+      },
+    "antichess":
+      {
+        "user": { "name": "Uncle_Anton", "id": "uncle_anton" },
+        "rating": 2066,
+        "gameId": "YZh6vzKR",
+        "color": "black",
+      },
+    "computer":
+      { "user": { "name": "adel22", "id": "adel22" }, "rating": 2011, "gameId": "Q1H0vZno", "color": "white" },
+    "bullet":
+      {
+        "user": { "name": "Elfugitivo", "title": "GM", "id": "elfugitivo" },
+        "rating": 2959,
+        "gameId": "mXuxtXDA",
+        "color": "white",
+      },
+    "horde":
+      { "user": { "name": "cakramanan", "id": "cakramanan" }, "rating": 2137, "gameId": "HiG84Qw9", "color": "black" },
+    "atomic":
+      {
+        "user": { "name": "IvankovicDbk", "flair": "nature.fox", "id": "ivankovicdbk" },
+        "rating": 2094,
+        "gameId": "j9p3rVMu",
+        "color": "black",
+      },
+    "bot":
+      {
+        "user": { "name": "cinder-bot", "title": "BOT", "flair": "nature.fire", "id": "cinder-bot" },
+        "rating": 2998,
+        "gameId": "ukpuHzwy",
+        "color": "white",
+      },
+    "racingKings":
+      {
+        "user": { "name": "joebourgeois856", "id": "joebourgeois856" },
+        "rating": 1500,
+        "gameId": "v8Lc9aWq",
+        "color": "white",
+      },
+    "ultraBullet":
+      {
+        "user": { "name": "rishhiz", "flair": "smileys.squinting-face-with-tongue", "id": "rishhiz" },
+        "rating": 1930,
+        "gameId": "Rg4yiJym",
+        "color": "black",
+      },
+    "blitz":
+      {
+        "user": { "name": "RonaldoZoktayasigim", "title": "CM", "id": "ronaldozoktayasigim" },
+        "rating": 2608,
+        "gameId": "qhNBJcLY",
+        "color": "black",
+      },
+    "kingOfTheHill":
+      { "user": { "name": "bagera9", "id": "bagera9" }, "rating": 2280, "gameId": "B5y24GzD", "color": "black" },
+    "crazyhouse":
+      {
+        "user": { "name": "KelvinPatel", "flair": "symbols.trident-emblem", "id": "kelvinpatel" },
+        "rating": 2109,
+        "gameId": "4LScJ85G",
+        "color": "white",
+      },
+    "threeCheck":
+      { "user": { "name": "MADHAN1023", "id": "madhan1023" }, "rating": 1780, "gameId": "K6qcB8WJ", "color": "black" },
+    "classical":
+      { "user": { "name": "Trrak55", "id": "trrak55" }, "rating": 2197, "gameId": "mdv5dzeU", "color": "white" },
+    "rapid":
+      {
+        "user": { "name": "DrawMerchant", "title": "IM", "id": "drawmerchant" },
+        "rating": 2628,
+        "gameId": "2nSx8qWQ",
+        "color": "black",
+      },
+  }

@@ -1,0 +1,12 @@
+type: object
+properties:
+  extendedCode:
+    $ref: "./BroadcastTiebreakExtendedCode.yaml"
+  description:
+    type: string
+  points:
+    type: number
+required:
+  - extendedCode
+  - description
+  - points

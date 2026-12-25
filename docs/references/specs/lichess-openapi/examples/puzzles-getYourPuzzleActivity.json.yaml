@@ -1,0 +1,15 @@
+value:
+  {
+    "date": 1796166880580,
+    "win": false,
+    "puzzle":
+      {
+        "id": "1XuvU",
+        "rating": 2187,
+        "plays": 26463,
+        "solution": ["e3h3", "c4d3", "h3d3"],
+        "themes": ["middlegame", "short", "crushing"],
+        "fen": "r4r2/1pp2p1k/p2p3p/b2n1P2/2qP2Q1/2P1R3/P4PPP/2R4K w - - 1 1",
+        "lastMove": "f4d5",
+      },
+  }

@@ -1,0 +1,37 @@
+type: object
+
+properties:
+  chapters:
+    type: array
+    items:
+      type: object
+      properties:
+        id:
+          type: string
+          description: The chapter ID
+        name:
+          type: string
+          description: The chapter name
+        players:
+          type: array
+          minItems: 2
+          maxItems: 2
+          items:
+            type: object
+            properties:
+              name:
+                type:
+                  - string
+                  - "null"
+                description: The player name
+              rating:
+                type: integer
+                description: The player rating
+        status:
+          type: string
+          description: The chapter status
+  error:
+    type:
+      - string
+      - "null"
+    description: An error message, if some of the games could not be imported.

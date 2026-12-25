@@ -1,0 +1,36 @@
+oneOf:
+  - type: object
+    title: Real-time
+    properties:
+      type:
+        type: string
+        const: clock
+      limit:
+        type: integer
+      increment:
+        type: integer
+      show:
+        type: string
+    required:
+      - type
+    additionalProperties: false
+  - type: object
+    title: Correspondence
+    properties:
+      type:
+        type: string
+        const: correspondence
+      daysPerTurn:
+        type: integer
+    required:
+      - type
+    additionalProperties: false
+  - type: object
+    title: Unlimited
+    properties:
+      type:
+        type: string
+        const: unlimited
+    required:
+      - type
+    additionalProperties: false

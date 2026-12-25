@@ -1,0 +1,15 @@
+type: object
+
+properties:
+  white:
+    oneOf:
+      - $ref: "./GamePlayerUser.yaml"
+      - $ref: "./GamePlayerAi.yaml"
+  black:
+    oneOf:
+      - $ref: "./GamePlayerUser.yaml"
+      - $ref: "./GamePlayerAi.yaml"
+
+required:
+  - white
+  - black

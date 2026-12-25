@@ -1,0 +1,51 @@
+value:
+  {
+    "id": "bobby",
+    "username": "Bobby",
+    "perfs":
+      {
+        "bullet": { "games": 24, "rating": 1651, "rd": 47, "prog": -1 },
+        "blitz": { "games": 503, "rating": 1795, "rd": 70, "prog": -17 },
+        "rapid": { "games": 2059, "rating": 1681, "rd": 103, "prog": 12 },
+        "classical": { "games": 143, "rating": 1737, "rd": 54, "prog": -3 },
+        "correspondence": { "games": 318, "rating": 1725, "rd": 70, "prog": 7 },
+        "chess960": { "games": 110, "rating": 1617, "rd": 79, "prog": -8 },
+        "kingOfTheHill": { "games": 167, "rating": 1803, "rd": 70, "prog": -9 },
+        "threeCheck": { "games": 320, "rating": 1841, "rd": 68, "prog": 19 },
+        "antichess": { "games": 503, "rating": 1694, "rd": 95, "prog": 22 },
+        "atomic": { "games": 436, "rating": 1826, "rd": 71, "prog": -40 },
+        "horde": { "games": 837, "rating": 1682, "rd": 54, "prog": -3 },
+        "crazyhouse": { "games": 332, "rating": 1677, "rd": 45, "prog": -25 },
+        "puzzle": { "games": 200, "rating": 1656, "rd": 57, "prog": -5 },
+      },
+    "flair": "people.person-feeding-baby-dark-skin-tone",
+    "createdAt": 1788775550787,
+    "profile":
+      {
+        "flag": "ZM",
+        "location": "Bobby City",
+        "bio": "The contradictions inherent in the movement of capitalist society impress themselves upon the practical bourgeois most strikingly in the changes of the periodic cycle, through which modern industry runs, and whose crowning point is the universal crisis. That crisis is once again approaching, although as yet but in its preliminary stage; and by the ",
+        "fideRating": 1725,
+        "uscfRating": 1872,
+        "ecfRating": 1535,
+        "rcfRating": 1569,
+        "cfcRating": 1584,
+        "dsbRating": 1571,
+        "links": "https://en.wikipedia.org/wiki/Atheism\nhttps://en.wikipedia.org/wiki/Charles_Darwin",
+      },
+    "seenAt": 1791141255121,
+    "playTime": { "total": 19798, "tv": 0 },
+    "url": "https://lichess.org/@/Bobby",
+    "count":
+      {
+        "all": 7065,
+        "rated": 5652,
+        "draw": 961,
+        "loss": 3073,
+        "win": 3031,
+        "bookmark": 0,
+        "playing": 0,
+        "import": 0,
+        "me": 0,
+      },
+  }

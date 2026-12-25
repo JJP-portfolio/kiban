@@ -1,0 +1,142 @@
+type: object
+properties:
+  name:
+    type: string
+    maxLength: 80
+    minLength: 3
+    description: |
+      Name of the broadcast tournament.
+
+      Example: `Sinquefield Cup`
+  info:
+    $ref: "./BroadcastTourInfo.yaml"
+  markdown:
+    type: string
+    maxLength: 20000
+    description: |
+      Optional long description of the broadcast. Markdown is supported.
+  showScores:
+    type: boolean
+    default: false
+    description: |
+      Show players scores based on game results
+  showRatingDiffs:
+    type: boolean
+    default: false
+    description: |
+      Show player's rating diffs
+  teamTable:
+    type: boolean
+    default: false
+    description: |
+      Show a team leaderboard. Requires WhiteTeam and BlackTeam PGN tags.
+  visibility:
+    type: string
+    enum: [public, unlisted, private]
+    default: public
+    description: |
+      Who can view the broadcast.
+      * `public`: Default. Anyone can view the broadcast
+      * `unlisted`: Only people with the link can view the broadcast
+      * `private`: Only the broadcast owner(s) can view the broadcast
+  players:
+    type: string
+    description: |
+      Optional replace player names, ratings and titles.
+
+      One line per player, formatted as such:
+
+      ```txt
+      player name / FIDE ID
+      ```
+
+      Example:
+
+      ```txt
+      Magnus Carlsen / 1503014
+      ```
+
+      Player names ignore case and punctuation, and match all possible combinations of 2 words: "Jorge Rick Vito" will match "Jorge Rick", "jorge vito", "Rick, Vito", etc.
+
+      If the player is NM or WNM, you can:
+
+      ```txt
+      player name / FIDE ID / title
+      ```
+
+      Alternatively, you may set tags manually, like so:
+
+      ```txt
+      player name / rating / title / new name
+      ```
+
+      All values are optional. Example:
+      ```txt
+      Magnus Carlsen / 2863 / GM
+      YouGotLittUp / 1890 / / Louis Litt
+      ```
+  teams:
+    type: string
+    description: |
+      Optional: assign players to teams
+
+      One line per player, formatted as such:
+      ```txt
+      Team name; Fide Id or Player name
+      ```
+
+      Example:
+      ```txt
+      Team Cats ; 3408230
+      Team Dogs ; Scooby Doo
+      ```
+
+      By default the PGN tags WhiteTeam and BlackTeam are used.
+  tier:
+    type: integer
+    enum: [3, 4, 5]
+    description: |
+      Optional, for Lichess admins only, used to feature on /broadcast.
+
+      * `3` for Official: normal tier
+      * `4` for Official: high tier
+      * `5` for Official: best tier
+  tiebreaks:
+    type: array
+    maxItems: 5
+    items:
+      $ref: "./BroadcastTiebreakExtendedCode.yaml"
+  grouping:
+    type: object
+    description: |
+      Group this broadcast along with others
+    properties:
+      info:
+        type: object
+        properties:
+          name:
+            type: string
+            description: Name of the group
+            example: "Chess Olympiad | Open"
+          tours:
+            type: string
+            description: |
+              A linebreak separated list of tournament IDs to group together.
+            example: |
+              wYigbpXq
+              M5YHvpOX
+              q6ezoCXP
+      scoreGroups:
+        type: array
+        description: This parameter is repeated with an index for each score group, like 'grouping.scoreGroups[0]=wYigbpXq,M5YHvpOX'
+        maxItems: 10
+        items:
+          type: string
+          description: |
+            A comma separated list of tournament IDs to group together for scoring purposes
+            Cannot overlap with other score groups.
+            Can only use groups mentioned in `info.tours`.
+          example: wYigbpXq,M5YHvpOX
+
+required:
+  - name

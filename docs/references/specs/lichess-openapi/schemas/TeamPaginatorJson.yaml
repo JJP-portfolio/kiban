@@ -1,0 +1,28 @@
+type: object
+
+properties:
+  currentPage:
+    type: integer
+  maxPerPage:
+    type: integer
+  currentPageResults:
+    type: array
+    items:
+      $ref: "./Team.yaml"
+  previousPage:
+    type: [integer, "null"]
+  nextPage:
+    type: [integer, "null"]
+  nbResults:
+    type: integer
+  nbPages:
+    type: integer
+
+required:
+  - currentPage
+  - maxPerPage
+  - currentPageResults
+  - previousPage
+  - nextPage
+  - nbResults
+  - nbPages

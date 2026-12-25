@@ -1,0 +1,16 @@
+type: object
+
+properties:
+  games:
+    type: integer
+  score:
+    type: integer
+  rank:
+    type: integer
+  performance:
+    type: integer
+
+required:
+  - games
+  - score
+  - rank

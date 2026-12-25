@@ -1,0 +1,17 @@
+value:
+  {
+    "bulks":
+      [
+        {
+          "id": "IBLWyMBe",
+          "games": [{ "id": "o8aMZJx0", "white": "sai", "black": "nushi" }],
+          "variant": "standard",
+          "rated": false,
+          "pairAt": 1796185167962,
+          "startClocksAt": null,
+          "scheduledAt": 1796185167962,
+          "pairedAt": 1796185167980,
+          "clock": { "limit": 300, "increment": 0 },
+        },
+      ],
+  }

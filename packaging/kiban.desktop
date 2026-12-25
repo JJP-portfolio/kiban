@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Kiban (棋盤)
+Comment=Cliente nativo en Rust para Lichess y Lishogi
+Exec=/home/sanodesu/code/projects/kiban/target/release/kiban
+Terminal=false
+Categories=Game;BoardGame;
+Keywords=chess;shogi;lichess;lishogi;ajedrez;

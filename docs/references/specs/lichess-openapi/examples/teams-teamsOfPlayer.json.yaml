@@ -1,0 +1,162 @@
+value:
+  [
+    {
+      "id": "god-sac-the-queen",
+      "name": "God Sac the Queen",
+      "description": "Town Hosts International Tickle Championships",
+      "open": false,
+      "leader":
+        {
+          "name": "Milena",
+          "title": "WGM",
+          "flair": "people.detective-light-skin-tone",
+          "patron": true,
+          "patronColor": 1,
+          "id": "milena",
+        },
+      "nbMembers": 18,
+      "leaders":
+        [
+          {
+            "name": "Milena",
+            "title": "WGM",
+            "flair": "people.detective-light-skin-tone",
+            "patron": true,
+            "patronColor": 1,
+            "id": "milena",
+          },
+          {
+            "name": "Elena",
+            "title": "CM",
+            "flair": "people.baby-angel-medium-skin-tone",
+            "patron": true,
+            "patronColor": 1,
+            "id": "elena",
+          },
+        ],
+    },
+    {
+      "id": "i-dont-think-he-knows-about-second-piece-sac-pip",
+      "name": "I don't think he knows about second piece sac, Pip",
+      "description": "Dancing Robots Entertain Crowds at City Square",
+      "open": false,
+      "leader": { "name": "Mohammed", "flair": "people.person-biking", "id": "mohammed" },
+      "nbMembers": 17,
+      "flair": "people.woman-mechanic-medium-dark-skin-tone",
+      "leaders": [{ "name": "Mohammed", "flair": "people.person-biking", "id": "mohammed" }],
+    },
+    {
+      "id": "just-look-at-the-position",
+      "name": "Just look at the position",
+      "description": "AI-Generated Art Sells for Millions at Auction",
+      "open": true,
+      "leader": { "name": "Ramesh", "flair": "people.person-in-steamy-room-medium-light-skin-tone", "id": "ramesh" },
+      "nbMembers": 17,
+      "flair": "people.man-teacher-medium-light-skin-tone",
+      "leaders":
+        [
+          { "name": "Ramesh", "flair": "people.person-in-steamy-room-medium-light-skin-tone", "id": "ramesh" },
+          { "name": "Mei", "title": "NM", "flair": "people.woman-light-skin-tone", "id": "mei" },
+        ],
+    },
+    {
+      "id": "lichess-swiss",
+      "name": "Lichess Swiss",
+      "description": "Record-Breaking Jumping Jacks Marathon Raises Funds for Charity",
+      "open": true,
+      "leader": { "name": "Ramesh", "flair": "people.person-in-steamy-room-medium-light-skin-tone", "id": "ramesh" },
+      "nbMembers": 64,
+      "flair": "food-drink.cheese-wedge",
+      "leaders": [],
+    },
+    {
+      "id": "open-chess-club",
+      "name": "Open Chess Club",
+      "description": "Everyone is welcome to join the club.",
+      "open": true,
+      "leader": { "name": "Bobby", "id": "bobby" },
+      "nbMembers": 9,
+      "leaders":
+        [
+          { "name": "Bobby", "id": "bobby" },
+          { "name": "Mary", "flair": "activity.lichess-variant-antichess", "id": "mary" },
+        ],
+    },
+    {
+      "id": "private-chess-club",
+      "name": "Private Chess Club",
+      "description": "Membership requests are reviewed by the leaders of the club.",
+      "open": false,
+      "leader": { "name": "Bobby", "id": "bobby" },
+      "nbMembers": 7,
+      "leaders":
+        [
+          { "name": "Bobby", "id": "bobby" },
+          { "name": "Mary", "flair": "activity.lichess-variant-antichess", "id": "mary" },
+        ],
+    },
+    {
+      "id": "stalemate-declined",
+      "name": "Stalemate Declined",
+      "description": "Local Teenager Wins Global Hackathon with App to Help the Elderly",
+      "open": true,
+      "leader": { "name": "Adriana", "flair": "symbols.input-symbols", "id": "adriana" },
+      "nbMembers": 16,
+      "flair": "people.woman-playing-handball-medium-dark-skin-tone",
+      "leaders": [{ "name": "Adriana", "flair": "symbols.input-symbols", "id": "adriana" }],
+    },
+    {
+      "id": "the-blunders-speak-for-themselves",
+      "name": "The Blunders Speak for Themselves",
+      "description": "International Pillow Fight Day Breaks World Record",
+      "open": true,
+      "leader":
+        {
+          "name": "Akeem",
+          "flair": "people.men-wrestling-medium-light-skin-tone-medium-dark-skin-tone",
+          "patron": true,
+          "patronColor": 1,
+          "id": "akeem",
+        },
+      "nbMembers": 19,
+      "leaders":
+        [
+          { "name": "Fatima", "flair": "people.man-astronaut-dark-skin-tone", "id": "fatima" },
+          {
+            "name": "Akeem",
+            "flair": "people.men-wrestling-medium-light-skin-tone-medium-dark-skin-tone",
+            "patron": true,
+            "patronColor": 1,
+            "id": "akeem",
+          },
+        ],
+    },
+    {
+      "id": "the-fischermen",
+      "name": "The Fischermen",
+      "description": "Record-Breaking Jumping Jacks Marathon Raises Funds for Charity",
+      "open": false,
+      "leader": { "name": "Jiang", "flair": "people.couple-with-heart-man-man", "id": "jiang" },
+      "nbMembers": 16,
+      "flair": "people.man-mage-medium-dark-skin-tone",
+      "leaders":
+        [
+          { "name": "Jiang", "flair": "people.couple-with-heart-man-man", "id": "jiang" },
+          { "name": "Bobby", "id": "bobby" },
+        ],
+    },
+    {
+      "id": "will-withdraw-after-round-3",
+      "name": "Will Withdraw After Round 3",
+      "description": "Scientists Develop Self-Watering Plants for Forgetful Gardeners",
+      "open": false,
+      "leader": { "name": "Fatima", "flair": "people.man-astronaut-dark-skin-tone", "id": "fatima" },
+      "nbMembers": 17,
+      "flair": "food-drink.fried-shrimp",
+      "leaders":
+        [
+          { "name": "Veer", "id": "veer" },
+          { "name": "Fatima", "flair": "people.man-astronaut-dark-skin-tone", "id": "fatima" },
+        ],
+    },
+  ]

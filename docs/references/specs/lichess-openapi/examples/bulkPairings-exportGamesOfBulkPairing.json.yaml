@@ -1,0 +1,24 @@
+value:
+  {
+    "id": "o8aMZJx0",
+    "rated": false,
+    "variant": "standard",
+    "speed": "blitz",
+    "perf": "blitz",
+    "createdAt": 1796185167968,
+    "lastMoveAt": 1796185167968,
+    "status": "started",
+    "source": "api",
+    "players":
+      {
+        "white": { "user": { "name": "Sai", "flair": "smileys.tired-face", "id": "sai" }, "rating": 1454 },
+        "black":
+          {
+            "user":
+              { "name": "Nushi", "flair": "symbols.cool-button", "patron": true, "patronColor": 1, "id": "nushi" },
+            "rating": 1173,
+          },
+      },
+    "moves": "",
+    "clock": { "initial": 300, "increment": 0, "totalTime": 300 },
+  }

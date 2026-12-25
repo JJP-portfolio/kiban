@@ -1,0 +1,29 @@
+type: object
+
+properties:
+  active:
+    type: array
+    items:
+      $ref: "./BroadcastWithLastRound.yaml"
+  upcoming:
+    type: array
+    items:
+      $ref: "./BroadcastWithLastRound.yaml"
+    minItems: 0
+    maxItems: 0
+    deprecated: true
+  past:
+    type: object
+    properties:
+      currentPage:
+        type: integer
+      maxPerPage:
+        type: integer
+      currentPageResults:
+        type: array
+        items:
+          $ref: "./BroadcastWithLastRound.yaml"
+      previousPage:
+        type: [integer, "null"]
+      nextPage:
+        type: [integer, "null"]

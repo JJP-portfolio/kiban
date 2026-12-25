@@ -1,0 +1,87 @@
+value:
+  [
+    {
+      "id": "thibault",
+      "username": "thibault",
+      "perfs":
+        {
+          "ultraBullet": { "games": 3, "rating": 1688, "rd": 364, "prog": 0, "prov": true },
+          "bullet": { "games": 7484, "rating": 1807, "rd": 102, "prog": 22 },
+          "blitz": { "games": 11959, "rating": 1749, "rd": 45, "prog": -5 },
+          "rapid": { "games": 926, "rating": 1838, "rd": 67, "prog": 36 },
+          "classical": { "games": 25, "rating": 1858, "rd": 251, "prog": 48, "prov": true },
+          "correspondence": { "games": 378, "rating": 1960, "rd": 175, "prog": 41, "prov": true },
+          "chess960": { "games": 348, "rating": 1551, "rd": 273, "prog": 61, "prov": true },
+          "kingOfTheHill": { "games": 94, "rating": 1744, "rd": 293, "prog": 14, "prov": true },
+          "threeCheck": { "games": 66, "rating": 1728, "rd": 266, "prog": 132, "prov": true },
+          "antichess": { "games": 73, "rating": 1465, "rd": 257, "prog": -56, "prov": true },
+          "atomic": { "games": 99, "rating": 1633, "rd": 305, "prog": 18, "prov": true },
+          "horde": { "games": 46, "rating": 1592, "rd": 286, "prog": -20, "prov": true },
+          "racingKings": { "games": 13, "rating": 1552, "rd": 336, "prog": -75, "prov": true },
+          "crazyhouse": { "games": 50, "rating": 1567, "rd": 303, "prog": -34, "prov": true },
+          "puzzle": { "games": 6015, "rating": 1876, "rd": 74, "prog": 0 },
+          "storm": { "runs": 44, "score": 33 },
+          "racer": { "runs": 85, "score": 51 },
+          "streak": { "runs": 49, "score": 33 },
+        },
+      "flair": "symbols.transgender-flag",
+      "patron": true,
+      "patronColor": 10,
+      "verified": true,
+      "createdAt": 1290415680000,
+      "profile":
+        {
+          "bio": "I also produce organic dog meat at https://www.elwooddogmeat.com/",
+          "realName": "Thibault Duplessis",
+          "links": "github.com/ornicar\nmas.to/@thibault",
+        },
+      "seenAt": 1796158978252,
+      "playTime": { "total": 6721434, "tv": 18024 },
+    },
+    {
+      "id": "maia1",
+      "username": "maia1",
+      "perfs":
+        {
+          "bullet": { "games": 236804, "rating": 1687, "rd": 45, "prog": -33 },
+          "blitz": { "games": 458491, "rating": 1358, "rd": 45, "prog": 35 },
+          "rapid": { "games": 675781, "rating": 1515, "rd": 45, "prog": -36 },
+          "classical": { "games": 169633, "rating": 1662, "rd": 45, "prog": -2 },
+          "correspondence": { "games": 265, "rating": 1527, "rd": 229, "prog": -18, "prov": true },
+        },
+      "title": "BOT",
+      "verified": true,
+      "createdAt": 1582579972726,
+      "profile":
+        {
+          "bio": "Maia is a human-like neural network chess engine. This version was trained by learning from over 10 million Lichess games between 1100s. \r\n\r\nMaia Chess is an ongoing research project aiming to make a more human-friendly, useful, and fun chess AI. For more information go to maiachess.com. You can also play against @maia5 and @maia9. Developed by @ashtonanderson, @sidsen and @reidmcy.",
+          "realName": "Maia Chess 1100",
+          "links": "https://maiachess.com\r\nhttps://github.com/CSSLab/maia-chess\r\nhttps://twitter.com/maiachess",
+        },
+      "seenAt": 1796184705208,
+      "playTime": { "total": 1416327293, "tv": 3032711, "human": 1145166928 },
+    },
+    {
+      "id": "maia5",
+      "username": "maia5",
+      "perfs":
+        {
+          "bullet": { "games": 71174, "rating": 1631, "rd": 45, "prog": -3 },
+          "blitz": { "games": 211687, "rating": 1493, "rd": 45, "prog": -1 },
+          "rapid": { "games": 244128, "rating": 1555, "rd": 45, "prog": -38 },
+          "classical": { "games": 60556, "rating": 1730, "rd": 45, "prog": 8 },
+          "correspondence": { "games": 18, "rating": 1792, "rd": 249, "prog": 30, "prov": true },
+        },
+      "title": "BOT",
+      "verified": true,
+      "createdAt": 1582580198358,
+      "profile":
+        {
+          "bio": "Maia is a human-like neural network chess engine. This version was trained by learning from over 10 million Lichess games between 1500s. Maia Chess is an ongoing research project aiming to make a more human-friendly, useful, and fun chess AI. For more information go to maiachess.com. You can also play @maia1 and @maia9. Developed by @ashtonanderson,  @sidsen and @reidmcy.",
+          "realName": "Maia Chess 1500",
+          "links": "https://maiachess.com\r\ngithub.com/CSSLab/maia-chess\r\nhttps://twitter.com/maiachess",
+        },
+      "seenAt": 1796185152458,
+      "playTime": { "total": 637529793, "tv": 3862501, "human": 479670390 },
+    },
+  ]

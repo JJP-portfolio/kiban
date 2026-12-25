@@ -1,0 +1,15 @@
+type: object
+properties:
+  key:
+    $ref: "./PerfType.yaml"
+  name:
+    type: string
+  position:
+    type: integer
+  icon:
+    type: string
+
+required:
+  - key
+  - name
+  - position

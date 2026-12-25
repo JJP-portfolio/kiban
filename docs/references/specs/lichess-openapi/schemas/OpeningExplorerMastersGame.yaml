@@ -1,0 +1,39 @@
+type: object
+
+properties:
+  id:
+    type: string
+  url:
+    type: string
+    description: Path of the game on lichess.org, `/import/master/{id}/white`
+  winner:
+    oneOf:
+      - $ref: "./GameColor.yaml"
+      - type: "null"
+  white:
+    $ref: "./OpeningExplorerGamePlayer.yaml"
+  black:
+    $ref: "./OpeningExplorerGamePlayer.yaml"
+  year:
+    type: integer
+  month:
+    type: [string, "null"]
+    description: Month of the game, if known
+  event:
+    type: [string, "null"]
+    description: Event tag of the game, null if unknown
+  site:
+    type: [string, "null"]
+    description: Site tag of the game, null if unknown
+  round:
+    type: [string, "null"]
+    description: Round tag of the game, null if unknown
+
+required:
+  - id
+  - url
+  - winner
+  - white
+  - black
+  - year
+  - month

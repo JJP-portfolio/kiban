@@ -1,0 +1,24 @@
+value:
+  {
+    "id": "maia1",
+    "username": "maia1",
+    "perfs":
+      {
+        "bullet": { "games": 236804, "rating": 1687, "rd": 45, "prog": -33 },
+        "blitz": { "games": 458490, "rating": 1354, "rd": 45, "prog": 29 },
+        "rapid": { "games": 675779, "rating": 1519, "rd": 45, "prog": -34 },
+        "classical": { "games": 169633, "rating": 1662, "rd": 45, "prog": -2 },
+        "correspondence": { "games": 265, "rating": 1527, "rd": 229, "prog": -18, "prov": true },
+      },
+    "title": "BOT",
+    "verified": true,
+    "createdAt": 1582579972726,
+    "profile":
+      {
+        "bio": "Maia is a human-like neural network chess engine. This version was trained by learning from over 10 million Lichess games between 1100s. \r\n\r\nMaia Chess is an ongoing research project aiming to make a more human-friendly, useful, and fun chess AI. For more information go to maiachess.com. You can also play against @maia5 and @maia9. Developed by @ashtonanderson, @sidsen and @reidmcy.",
+        "realName": "Maia Chess 1100",
+        "links": "https://maiachess.com\r\nhttps://github.com/CSSLab/maia-chess\r\nhttps://twitter.com/maiachess",
+      },
+    "seenAt": 1796184705208,
+    "playTime": { "total": 1416325525, "tv": 3032711, "human": 1145165160 },
+  }

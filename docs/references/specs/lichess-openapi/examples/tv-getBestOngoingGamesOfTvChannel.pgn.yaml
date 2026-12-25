@@ -1,0 +1,57 @@
+value: |
+  [Event "rated bullet game"]
+  [Site "https://lichess.org/game/DxOjYz36"]
+  [Date "2026.12.02"]
+  [Round "-"]
+  [White "josephmathew"]
+  [Black "RRS03"]
+  [Result "*"]
+  [GameId "DxOjYz36"]
+  [UTCDate "2026.12.02"]
+  [UTCTime "04:19:24"]
+  [WhiteElo "2616"]
+  [BlackElo "2764"]
+  [BlackTitle "FM"]
+  [Variant "Standard"]
+  [TimeControl "60+0"]
+  [Termination "Unterminated"]
+
+  1. e3 c5 2. d4 cxd4 3. exd4 Nf6 4. c3 g6 5. Bd3 Bg7 6. Nf3 O-O 7. O-O b6 8. h3 Bb7 9. Qe2 d6 10. Nbd2 Re8 11. Ne4 *
+
+
+  [Event "rated bullet game"]
+  [Site "https://lichess.org/game/HKiaRoMu"]
+  [Date "2026.12.02"]
+  [Round "-"]
+  [White "VeduChess"]
+  [Black "Ghosty_665"]
+  [Result "*"]
+  [GameId "HKiaRoMu"]
+  [UTCDate "2026.12.02"]
+  [UTCTime "04:19:20"]
+  [WhiteElo "2951"]
+  [BlackElo "2917"]
+  [Variant "Standard"]
+  [TimeControl "60+0"]
+  [Termination "Unterminated"]
+
+  1. Nf3 d5 2. b3 c5 3. Bb2 Nc6 4. e3 a6 5. Be2 Qc7 6. O-O e5 7. d4 e4 8. Ne5 *
+
+
+  [Event "rated bullet game"]
+  [Site "https://lichess.org/game/3fQelFgk"]
+  [Date "2026.12.02"]
+  [Round "-"]
+  [White "Solipsisms"]
+  [Black "theworthless"]
+  [Result "*"]
+  [GameId "3fQelFgk"]
+  [UTCDate "2026.12.02"]
+  [UTCTime "04:19:17"]
+  [WhiteElo "2803"]
+  [BlackElo "2607"]
+  [Variant "Standard"]
+  [TimeControl "60+0"]
+  [Termination "Unterminated"]
+
+  1. e4 c5 2. Nf3 e6 3. d4 cxd4 4. Nxd4 Nf6 5. Bd3 Nc6 6. Nxc6 bxc6 7. O-O d5 8. exd5 Nd7 9. dxc6 Ne5 10. Be4 Qxd1 11. Rxd1 Bc5 12. Bf4 *

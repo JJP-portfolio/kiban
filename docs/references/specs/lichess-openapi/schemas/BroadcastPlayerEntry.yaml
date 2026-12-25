@@ -1,0 +1,31 @@
+allOf:
+  - $ref: "./BroadcastPlayerWithFed.yaml"
+  - type: object
+    properties:
+      score:
+        type: number
+      played:
+        type: integer
+      ratingDiffs:
+        description: |
+          Rating differences by FIDE time control.
+        allOf:
+          - $ref: "./StatByFideTC.yaml"
+      ratingsMap:
+        description: |
+          Player's ratings at the time of the tournament.
+        allOf:
+          - $ref: "./StatByFideTC.yaml"
+      performances:
+        description: |
+          Performance ratings by FIDE time control.
+        allOf:
+          - $ref: "./BroadcastPlayerPerformance.yaml"
+      tiebreaks:
+        type: array
+        maxItems: 5
+        items:
+          $ref: "./BroadcastPlayerTiebreak.yaml"
+      rank:
+        type: integer
+        minimum: 1

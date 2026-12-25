@@ -1,0 +1,35 @@
+value:
+  {
+    "type": "challengeCanceled",
+    "challenge":
+      {
+        "id": "Xx9R1VQk",
+        "url": "https://lichess.org/game/Xx9R1VQk",
+        "status": "canceled",
+        "challenger":
+          {
+            "name": "Elena",
+            "title": "CM",
+            "flair": "people.baby-angel-medium-skin-tone",
+            "patron": true,
+            "patronColor": 1,
+            "id": "elena",
+            "rating": 2179,
+          },
+        "destUser":
+          {
+            "name": "Diego",
+            "flair": "people.woman-health-worker-light-skin-tone",
+            "id": "diego",
+            "rating": 1953,
+            "online": true,
+          },
+        "variant": { "key": "standard", "name": "Standard", "short": "Std" },
+        "rated": false,
+        "speed": "correspondence",
+        "timeControl": { "type": "unlimited" },
+        "color": "random",
+        "finalColor": "black",
+        "perf": { "icon": "", "name": "Correspondence" },
+      },
+  }

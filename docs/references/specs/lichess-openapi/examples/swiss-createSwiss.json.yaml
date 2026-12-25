@@ -1,0 +1,17 @@
+value:
+  {
+    "id": "P4QrxBfM",
+    "createdBy": "mary",
+    "startsAt": "2026-12-02T04:29:35.218927Z",
+    "name": "Weekly Swiss",
+    "clock": { "limit": 300, "increment": 0 },
+    "variant": "standard",
+    "round": 0,
+    "nbRounds": 5,
+    "nbPlayers": 0,
+    "nbOngoing": 0,
+    "status": "created",
+    "nextRound": { "at": "2026-12-02T04:29:35.218921Z", "in": 600 },
+    "verdicts": { "list": [], "accepted": true },
+    "rated": true,
+  }

@@ -1,0 +1,29 @@
+value:
+  {
+    "in":
+      [
+        {
+          "id": "RkKmi9nN",
+          "url": "https://lichess.org/game/RkKmi9nN",
+          "status": "created",
+          "challenger": { "name": "Bobby", "id": "bobby", "rating": 1725 },
+          "destUser":
+            {
+              "name": "Mary",
+              "flair": "activity.lichess-variant-antichess",
+              "id": "mary",
+              "rating": 999,
+              "provisional": true,
+            },
+          "variant": { "key": "standard", "name": "Standard", "short": "Std" },
+          "rated": false,
+          "speed": "correspondence",
+          "timeControl": { "type": "unlimited" },
+          "color": "random",
+          "finalColor": "black",
+          "perf": { "icon": "", "name": "Correspondence" },
+          "direction": "in",
+        },
+      ],
+    "out": [],
+  }

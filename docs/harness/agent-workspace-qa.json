@@ -1,0 +1,20 @@
+{
+  "name": "kiban-gui-qa",
+  "purpose": "Isolated headless desktop QA for Kiban native Rust GUI without touching host Hyprland or wayvnc monitor 3",
+  "session": {
+    "backend": "x11"
+  },
+  "app": {
+    "command": "./target/release/kiban",
+    "cwd": "/home/sanodesu/code/projects/kiban",
+    "env": {
+      "WINIT_UNIX_BACKEND": "x11",
+      "RUST_LOG": "info"
+    }
+  },
+  "verification_notes": [
+    "Always verify workspace_start uses ack_hidden_workspace=true.",
+    "Never point screenshots or input at the host WAYLAND_DISPLAY=wayland-1.",
+    "Never stop or touch wayvnc (0.0.0.0:5900)."
+  ]
+}

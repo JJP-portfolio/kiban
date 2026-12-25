@@ -1,0 +1,16 @@
+type: object
+
+properties:
+  teamId:
+    type: string
+  userId:
+    type: string
+  date:
+    type: integer
+  message:
+    type: string
+
+required:
+  - teamId
+  - userId
+  - date

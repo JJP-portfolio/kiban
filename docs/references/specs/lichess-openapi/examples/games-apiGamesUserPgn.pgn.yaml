@@ -1,0 +1,19 @@
+value: |
+  [Event "Coach LM Lance5500 simul"]
+  [Site "https://lichess.org/game/iet0Heir"]
+  [Date "2026.12.01"]
+  [Round "-"]
+  [White "Lance5500"]
+  [Black "Rooster983"]
+  [Result "1-0"]
+  [GameId "iet0Heir"]
+  [UTCDate "2026.12.01"]
+  [UTCTime "20:16:35"]
+  [WhiteElo "2550"]
+  [BlackElo "1600"]
+  [WhiteTitle "LM"]
+  [Variant "Standard"]
+  [TimeControl "300+0"]
+  [Termination "Normal"]
+
+  1. e4 e6 2. d4 Nf6 3. e5 Nd5 4. c4 Nb6 5. Nc3 d5 6. c5 N6d7 7. b4 c6 8. f4 b5 9. Nf3 a6 10. a4 Bb7 11. Be3 Be7 12. Bd3 h6 13. O-O f5 14. h3 g6 15. g4 Rg8 16. Kh2 Nf8 17. Rg1 Kf7 18. Ra2 Nh7 19. Rag2 fxg4 20. Rxg4 g5 21. Bxh7 Rg7 22. Bd3 Nd7 23. fxg5 hxg5 24. Nxg5+ Bxg5 25. Bxg5 Qg8 26. Bh6 Rxg4 27. Rxg4 Qh8 28. Bg6+ Ke7 29. Bg5+ Kf8 30. Qf3+ Kg8 31. Qf7# 1-0

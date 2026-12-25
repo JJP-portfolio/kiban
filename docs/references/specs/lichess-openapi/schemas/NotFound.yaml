@@ -1,0 +1,6 @@
+properties:
+  error:
+    type: string
+
+required:
+  - error

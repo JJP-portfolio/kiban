@@ -1,0 +1,16 @@
+type: object
+properties:
+  name:
+    oneOf:
+      - type: string
+        enum: [puzzle]
+      - $ref: "./PerfType.yaml"
+  points:
+    type: array
+    items:
+      type: array
+      description: "[year, month, day, rating]"
+      items:
+        type: integer
+      minItems: 4
+      maxItems: 4

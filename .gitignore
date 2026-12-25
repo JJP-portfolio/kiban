@@ -1,0 +1,6 @@
+/target/
+/forks/
+*.swp
+.DS_Store
+.env
+credentials.toml

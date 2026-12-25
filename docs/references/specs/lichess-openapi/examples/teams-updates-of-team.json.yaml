@@ -1,0 +1,97 @@
+value:
+  {
+    "team": { "id": "open-chess-club", "name": "Open Chess Club" },
+    "subscribed": true,
+    "updates":
+      {
+        "currentPage": 1,
+        "maxPerPage": 6,
+        "currentPageResults":
+          [
+            {
+              "msg":
+                {
+                  "id": "AAAAAACi",
+                  "team": { "id": "open-chess-club", "name": "Open Chess Club" },
+                  "text": "Reminder that the team battle lineup locks an hour before start.",
+                  "sender": { "name": "Bobby", "id": "bobby" },
+                  "date": 1796137416419,
+                },
+              "seen": false,
+            },
+            {
+              "msg":
+                {
+                  "id": "AAAAAACh",
+                  "team": { "id": "open-chess-club", "name": "Open Chess Club" },
+                  "text": "Looking for volunteers to help organize next month's tournament.",
+                  "sender": { "name": "Bobby", "id": "bobby" },
+                  "date": 1792458872881,
+                },
+              "seen": false,
+            },
+            {
+              "msg":
+                {
+                  "id": "AAAAAACg",
+                  "team": { "id": "open-chess-club", "name": "Open Chess Club" },
+                  "text": "Reminder: team battle starts in 30 minutes, get in the queue!",
+                  "sender": { "name": "Mary", "flair": "activity.lichess-variant-antichess", "id": "mary" },
+                  "date": 1789460174502,
+                },
+              "seen": false,
+            },
+          ],
+        "previousPage": null,
+        "nextPage": null,
+        "nbResults": 3,
+        "nbPages": 1,
+      },
+    "byTeam":
+      [
+        { "team": { "id": "open-chess-club", "name": "Open Chess Club" }, "unread": 1, "last": 1796137416419 },
+        {
+          "team":
+            {
+              "id": "stalemate-declined",
+              "name": "Stalemate Declined",
+              "flair": "people.woman-playing-handball-medium-dark-skin-tone",
+            },
+          "unread": 5,
+          "last": 1796009907783,
+        },
+        {
+          "team":
+            { "id": "the-fischermen", "name": "The Fischermen", "flair": "people.man-mage-medium-dark-skin-tone" },
+          "unread": 1,
+          "last": 1795593650995,
+        },
+        { "team": { "id": "god-sac-the-queen", "name": "God Sac the Queen" }, "unread": 5, "last": 1795554929974 },
+        { "team": { "id": "private-chess-club", "name": "Private Chess Club" }, "unread": 3, "last": 1795504514556 },
+        {
+          "team":
+            {
+              "id": "just-look-at-the-position",
+              "name": "Just look at the position",
+              "flair": "people.man-teacher-medium-light-skin-tone",
+            },
+          "unread": 2,
+          "last": 1795379741905,
+        },
+        {
+          "team": { "id": "the-blunders-speak-for-themselves", "name": "The Blunders Speak for Themselves" },
+          "unread": 2,
+          "last": 1794518527232,
+        },
+        {
+          "team":
+            {
+              "id": "will-withdraw-after-round-3",
+              "name": "Will Withdraw After Round 3",
+              "flair": "food-drink.fried-shrimp",
+            },
+          "unread": 1,
+          "last": 1793954210761,
+        },
+      ],
+  }
