@@ -1,0 +1,16 @@
+[package]
+name = "kiban-shogi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kiban-types.workspace = true
+shogi_core.workspace = true
+shogi_legality_lite.workspace = true
+shogi_usi_parser.workspace = true
+serde.workspace = true
+thiserror.workspace = true

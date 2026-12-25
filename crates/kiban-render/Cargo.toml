@@ -1,0 +1,18 @@
+[package]
+name = "kiban-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kiban-types.workspace = true
+kiban-chess.workspace = true
+kiban-shogi.workspace = true
+egui.workspace = true
+resvg.workspace = true
+png.workspace = true
+serde.workspace = true
+thiserror.workspace = true

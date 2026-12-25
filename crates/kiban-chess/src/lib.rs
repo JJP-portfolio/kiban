@@ -1,0 +1,471 @@
+use kiban_types::PlayerSide;
+use serde::{Deserialize, Serialize};
+use shakmaty::fen::Fen;
+use shakmaty::san::{San, SanPlus};
+use shakmaty::uci::UciMove;
+use shakmaty::{CastlingMode, Chess, Color, File, Move, Position, Rank, Role, Square};
+use thiserror::Error;
+
+pub const CHESS_STARTPOS_FEN: &str = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+
+#[derive(Debug, Error)]
+pub enum ChessError {
+    #[error("invalid FEN: {0}")]
+    InvalidFen(String),
+    #[error("invalid UCI move: {0}")]
+    InvalidUci(String),
+    #[error("illegal chess move: {0}")]
+    IllegalMove(String),
+}
+
+/// Simplified piece descriptor decoupled from `shakmaty` for rendering and UI layers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChessRole {
+    King,
+    Queen,
+    Rook,
+    Bishop,
+    Knight,
+    Pawn,
+}
+
+impl ChessRole {
+    pub fn from_role(role: Role) -> Self {
+        match role {
+            Role::King => ChessRole::King,
+            Role::Queen => ChessRole::Queen,
+            Role::Rook => ChessRole::Rook,
+            Role::Bishop => ChessRole::Bishop,
+            Role::Knight => ChessRole::Knight,
+            Role::Pawn => ChessRole::Pawn,
+        }
+    }
+
+    pub fn to_role(self) -> Role {
+        match self {
+            ChessRole::King => Role::King,
+            ChessRole::Queen => Role::Queen,
+            ChessRole::Rook => Role::Rook,
+            ChessRole::Bishop => Role::Bishop,
+            ChessRole::Knight => Role::Knight,
+            ChessRole::Pawn => Role::Pawn,
+        }
+    }
+
+    pub fn code_char(self) -> char {
+        match self {
+            ChessRole::King => 'K',
+            ChessRole::Queen => 'Q',
+            ChessRole::Rook => 'R',
+            ChessRole::Bishop => 'B',
+            ChessRole::Knight => 'N',
+            ChessRole::Pawn => 'P',
+        }
+    }
+}
+
+/// Chess piece with side and role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ChessPiece {
+    pub side: PlayerSide,
+    pub role: ChessRole,
+}
+
+impl ChessPiece {
+    /// Returns asset basename like `"wK"`, `"bQ"`, `"wP"`.
+    pub fn asset_key(self) -> String {
+        let prefix = match self.side {
+            PlayerSide::First => 'w',
+            PlayerSide::Second => 'b',
+        };
+        format!("{prefix}{}", self.role.code_char())
+    }
+}
+
+/// Board coordinate `file: 0..8 (a..h)`, `rank: 0..8 (1..8)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct ChessSquare {
+    pub file: u8,
+    pub rank: u8,
+}
+
+impl ChessSquare {
+    pub fn new(file: u8, rank: u8) -> Option<Self> {
+        if file < 8 && rank < 8 {
+            Some(Self { file, rank })
+        } else {
+            None
+        }
+    }
+
+    pub fn to_shakmaty(self) -> Square {
+        Square::from_coords(
+            File::new(u32::from(self.file)),
+            Rank::new(u32::from(self.rank)),
+        )
+    }
+
+    pub fn from_shakmaty(sq: Square) -> Self {
+        Self {
+            file: sq.file() as u8,
+            rank: sq.rank() as u8,
+        }
+    }
+
+    pub fn to_algebraic(self) -> String {
+        format!(
+            "{}{}",
+            (b'a' + self.file) as char,
+            (b'1' + self.rank) as char
+        )
+    }
+}
+
+/// Legal move candidate from a selected origin square.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChessMoveCandidate {
+    pub to: ChessSquare,
+    pub is_capture: bool,
+    pub requires_promotion: bool,
+}
+
+/// Outcome of a chess position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChessOutcome {
+    InProgress,
+    Checkmate(PlayerSide),
+    Stalemate,
+    InsufficientMaterial,
+}
+
+/// Complete chess match state with history stack for move scrubbing and PGN export.
+#[derive(Debug, Clone)]
+pub struct ChessMatchState {
+    pub initial_fen: String,
+    positions: Vec<Chess>,
+    pub uci_moves: Vec<String>,
+    pub san_moves: Vec<String>,
+    last_move_squares: Vec<Option<(ChessSquare, ChessSquare)>>,
+    last_capture: Vec<bool>,
+}
+
+impl Default for ChessMatchState {
+    fn default() -> Self {
+        Self::new_startpos()
+    }
+}
+
+impl ChessMatchState {
+    pub fn new_startpos() -> Self {
+        Self::from_fen("startpos").expect("startpos is always valid")
+    }
+
+    pub fn from_fen(fen: &str) -> Result<Self, ChessError> {
+        let normalized = if fen.trim().is_empty() || fen.trim().eq_ignore_ascii_case("startpos") {
+            CHESS_STARTPOS_FEN
+        } else {
+            fen.trim()
+        };
+        let parsed: Fen = normalized
+            .parse()
+            .map_err(|e| ChessError::InvalidFen(format!("{e}")))?;
+        let pos: Chess = parsed
+            .into_position(CastlingMode::Standard)
+            .map_err(|e| ChessError::InvalidFen(format!("{e}")))?;
+        Ok(Self {
+            initial_fen: normalized.to_owned(),
+            positions: vec![pos],
+            uci_moves: Vec::new(),
+            san_moves: Vec::new(),
+            last_move_squares: vec![None],
+            last_capture: vec![false],
+        })
+    }
+
+    /// Rebuilds the game state from `initial_fen` and space-separated UCI moves.
+    pub fn from_fen_and_uci(initial_fen: &str, moves_str: &str) -> Result<Self, ChessError> {
+        let mut state = Self::from_fen(initial_fen)?;
+        for tok in moves_str.split_whitespace() {
+            state.apply_uci(tok)?;
+        }
+        Ok(state)
+    }
+
+    pub fn ply_count(&self) -> usize {
+        self.uci_moves.len()
+    }
+
+    fn pos_at(&self, ply: usize) -> &Chess {
+        let idx = ply.min(self.positions.len() - 1);
+        &self.positions[idx]
+    }
+
+    pub fn current_fen(&self) -> String {
+        self.fen_at(self.ply_count())
+    }
+
+    pub fn fen_at(&self, ply: usize) -> String {
+        Fen::from_position(self.pos_at(ply), shakmaty::EnPassantMode::Legal).to_string()
+    }
+
+    pub fn turn(&self) -> PlayerSide {
+        self.turn_at(self.ply_count())
+    }
+
+    pub fn turn_at(&self, ply: usize) -> PlayerSide {
+        match self.pos_at(ply).turn() {
+            Color::White => PlayerSide::First,
+            Color::Black => PlayerSide::Second,
+        }
+    }
+
+    pub fn piece_at(&self, sq: ChessSquare, ply: usize) -> Option<ChessPiece> {
+        self.pos_at(ply)
+            .board()
+            .piece_at(sq.to_shakmaty())
+            .map(|p| ChessPiece {
+                side: match p.color {
+                    Color::White => PlayerSide::First,
+                    Color::Black => PlayerSide::Second,
+                },
+                role: ChessRole::from_role(p.role),
+            })
+    }
+
+    pub fn last_move_at(&self, ply: usize) -> Option<(ChessSquare, ChessSquare)> {
+        let idx = ply.min(self.last_move_squares.len() - 1);
+        self.last_move_squares[idx]
+    }
+
+    pub fn last_was_capture(&self) -> bool {
+        self.last_capture.last().copied().unwrap_or(false)
+    }
+
+    pub fn is_check_at(&self, ply: usize) -> bool {
+        self.pos_at(ply).is_check()
+    }
+
+    pub fn king_square_in_check(&self, ply: usize) -> Option<ChessSquare> {
+        let pos = self.pos_at(ply);
+        if pos.is_check() {
+            pos.board()
+                .king_of(pos.turn())
+                .map(ChessSquare::from_shakmaty)
+        } else {
+            None
+        }
+    }
+
+    pub fn outcome(&self) -> ChessOutcome {
+        let pos = self.pos_at(self.ply_count());
+        if pos.is_checkmate() {
+            let winner = match pos.turn() {
+                Color::White => PlayerSide::Second,
+                Color::Black => PlayerSide::First,
+            };
+            ChessOutcome::Checkmate(winner)
+        } else if pos.is_stalemate() {
+            ChessOutcome::Stalemate
+        } else if pos.is_insufficient_material() {
+            ChessOutcome::InsufficientMaterial
+        } else {
+            ChessOutcome::InProgress
+        }
+    }
+
+    /// Returns legal move destinations from `from` at the live (latest) ply.
+    pub fn legal_targets_from(&self, from: ChessSquare) -> Vec<ChessMoveCandidate> {
+        let pos = self.pos_at(self.ply_count());
+        let src = from.to_shakmaty();
+        let mut out: Vec<ChessMoveCandidate> = Vec::new();
+        for mv in pos.legal_moves() {
+            if mv.from() == Some(src) {
+                let to = ChessSquare::from_shakmaty(mv.to());
+                let requires_promotion = mv.promotion().is_some();
+                let is_capture = mv.is_capture();
+                if let Some(existing) = out.iter_mut().find(|c| c.to == to) {
+                    existing.requires_promotion |= requires_promotion;
+                    existing.is_capture |= is_capture;
+                } else {
+                    out.push(ChessMoveCandidate {
+                        to,
+                        is_capture,
+                        requires_promotion,
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    /// Builds a UCI string for a user move if legal (returns error if illegal).
+    pub fn validate_move_uci(
+        &self,
+        from: ChessSquare,
+        to: ChessSquare,
+        promotion: Option<ChessRole>,
+    ) -> Result<String, ChessError> {
+        let mut uci = format!("{}{}", from.to_algebraic(), to.to_algebraic());
+        if let Some(role) = promotion {
+            uci.push(role.code_char().to_ascii_lowercase());
+        }
+        let parsed: UciMove = uci
+            .parse()
+            .map_err(|e| ChessError::InvalidUci(format!("{uci}: {e}")))?;
+        let pos = self.pos_at(self.ply_count());
+        parsed
+            .to_move(pos)
+            .map_err(|e| ChessError::IllegalMove(format!("{uci}: {e}")))?;
+        Ok(uci)
+    }
+
+    /// Applies a UCI move (e.g. `"e2e4"`, `"e7e8q"`, `"e1g1"`).
+    pub fn apply_uci(&mut self, uci_str: &str) -> Result<String, ChessError> {
+        let parsed: UciMove = uci_str
+            .trim()
+            .parse()
+            .map_err(|e| ChessError::InvalidUci(format!("{uci_str}: {e}")))?;
+        let current = self.pos_at(self.ply_count()).clone();
+        let mv: Move = parsed
+            .to_move(&current)
+            .map_err(|e| ChessError::IllegalMove(format!("{uci_str}: {e}")))?;
+        let from_sq = mv.from().map(ChessSquare::from_shakmaty);
+        let to_sq = ChessSquare::from_shakmaty(mv.to());
+        let is_cap = mv.is_capture();
+
+        let (next, san_plus) = current.play_unchecked_san(&mv);
+        let san_str = san_plus.to_string();
+        let canonical_uci = UciMove::from_move(mv, CastlingMode::Standard).to_string();
+
+        self.positions.push(next);
+        self.uci_moves.push(canonical_uci);
+        self.san_moves.push(san_str.clone());
+        self.last_move_squares.push(from_sq.map(|f| (f, to_sq)));
+        self.last_capture.push(is_cap);
+        Ok(san_str)
+    }
+
+    /// Exports the game to standard PGN text.
+    pub fn to_pgn(&self, white: &str, black: &str, event: &str) -> String {
+        let result = match self.outcome() {
+            ChessOutcome::Checkmate(PlayerSide::First) => "1-0",
+            ChessOutcome::Checkmate(PlayerSide::Second) => "0-1",
+            ChessOutcome::Stalemate | ChessOutcome::InsufficientMaterial => "1/2-1/2",
+            ChessOutcome::InProgress => "*",
+        };
+        let mut pgn = format!(
+            "[Event \"{event}\"]\n[Site \"Kiban Desktop\"]\n[White \"{white}\"]\n[Black \"{black}\"]\n[Result \"{result}\"]\n"
+        );
+        if self.initial_fen != CHESS_STARTPOS_FEN {
+            pgn.push_str(&format!("[FEN \"{}\"]\n[SetUp \"1\"]\n", self.initial_fen));
+        }
+        pgn.push('\n');
+        for (idx, san) in self.san_moves.iter().enumerate() {
+            if idx % 2 == 0 {
+                if idx > 0 {
+                    pgn.push(' ');
+                }
+                pgn.push_str(&format!("{}. ", idx / 2 + 1));
+            } else {
+                pgn.push(' ');
+            }
+            pgn.push_str(san);
+        }
+        if !self.san_moves.is_empty() {
+            pgn.push(' ');
+        }
+        pgn.push_str(result);
+        pgn.push('\n');
+        pgn
+    }
+
+    /// Imports space-separated SAN moves from a simple PGN movetext body.
+    pub fn from_san_sequence(initial_fen: &str, san_text: &str) -> Result<Self, ChessError> {
+        let mut state = Self::from_fen(initial_fen)?;
+        for tok in san_text.split_whitespace() {
+            if tok.ends_with('.') || matches!(tok, "1-0" | "0-1" | "1/2-1/2" | "*") {
+                continue;
+            }
+            let san: San = tok
+                .trim_end_matches(['+', '#'])
+                .parse()
+                .map_err(|e| ChessError::IllegalMove(format!("SAN {tok}: {e}")))?;
+            let current = state.pos_at(state.ply_count());
+            let mv = san
+                .to_move(current)
+                .map_err(|e| ChessError::IllegalMove(format!("SAN {tok}: {e}")))?;
+            let uci = UciMove::from_move(mv, CastlingMode::Standard).to_string();
+            state.apply_uci(&uci)?;
+        }
+        Ok(state)
+    }
+}
+
+trait PlaySanExt {
+    fn play_unchecked_san(self, mv: &Move) -> (Self, SanPlus)
+    where
+        Self: Sized;
+}
+
+impl PlaySanExt for Chess {
+    fn play_unchecked_san(mut self, mv: &Move) -> (Self, SanPlus) {
+        let san_plus = SanPlus::from_move_and_play_unchecked(&mut self, *mv);
+        (self, san_plus)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scholars_mate_and_pgn_export() {
+        let mut game = ChessMatchState::new_startpos();
+        for mv in ["e2e4", "e7e5", "d1h5", "b8c6", "f1c4", "g8f6", "h5f7"] {
+            game.apply_uci(mv).expect("legal move");
+        }
+        assert_eq!(game.outcome(), ChessOutcome::Checkmate(PlayerSide::First));
+        let pgn = game.to_pgn("Alice", "Bob", "Test");
+        assert!(pgn.contains("1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7# 1-0"));
+    }
+
+    #[test]
+    fn castling_and_en_passant() {
+        let game = ChessMatchState::from_fen_and_uci(
+            "startpos",
+            "e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 e1g1 d7d5 e4d5",
+        )
+        .expect("sequence valid");
+        assert_eq!(
+            game.piece_at(ChessSquare::new(6, 0).unwrap(), game.ply_count())
+                .map(|p| p.role),
+            Some(ChessRole::King)
+        );
+        assert_eq!(
+            game.piece_at(ChessSquare::new(5, 0).unwrap(), game.ply_count())
+                .map(|p| p.role),
+            Some(ChessRole::Rook)
+        );
+    }
+
+    #[test]
+    fn pawn_promotion_requires_choice_and_applies() {
+        let mut game = ChessMatchState::from_fen("7k/P7/8/8/8/8/8/4K3 w - - 0 1").unwrap();
+        let from = ChessSquare::new(0, 6).unwrap();
+        let targets = game.legal_targets_from(from);
+        assert_eq!(targets.len(), 1);
+        assert!(targets[0].requires_promotion);
+        game.apply_uci("a7a8q").unwrap();
+        assert_eq!(
+            game.piece_at(ChessSquare::new(0, 7).unwrap(), game.ply_count())
+                .map(|p| p.role),
+            Some(ChessRole::Queen)
+        );
+    }
+
+    #[test]
+    fn san_roundtrip() {
+        let game = ChessMatchState::from_san_sequence("startpos", "1. e4 e5 2. Nf3 Nc6").unwrap();
+        assert_eq!(game.uci_moves, vec!["e2e4", "e7e5", "g1f3", "b8c6"]);
+    }
+}

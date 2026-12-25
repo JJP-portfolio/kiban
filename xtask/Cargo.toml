@@ -1,0 +1,14 @@
+[package]
+name = "xtask"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+kiban-render.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+png.workspace = true
