@@ -2,6 +2,10 @@ use egui::{Color32, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2};
 use kiban_chess::{ChessMatchState, ChessMoveCandidate, ChessPiece, ChessRole, ChessSquare};
 use kiban_types::{ChessBoardSurface, ChessPieceStyle, PlayerSide};
 
+use crate::annotations::{
+    paint_annotation_arrow, paint_move_hint, paint_square_mark_fill, paint_square_mark_ring,
+    AnnotationBrush, BoardAnnotations, MoveHintStyle,
+};
 use crate::assets::{quantize_sprite_px, SvgAssetCache};
 use crate::theme::HydePalette;
 
@@ -20,8 +24,7 @@ pub struct ChessBoardInput<'a> {
     pub selected: &'a mut Option<ChessSquare>,
     pub premove: &'a mut Option<(ChessSquare, ChessSquare)>,
     pub pending_promotion: &'a mut Option<(ChessSquare, ChessSquare)>,
-    pub arrows: &'a mut Vec<(ChessSquare, ChessSquare)>,
-    pub arrow_drag_start: &'a mut Option<ChessSquare>,
+    pub annotations: &'a mut BoardAnnotations<ChessSquare>,
 }
 
 /// Action emitted when the player completes a legal Chess move on the board.
@@ -34,11 +37,14 @@ pub struct ChessBoardOutput {
 struct ChessEphemeral {
     drag_origin: Option<ChessSquare>,
     drag_pointer_down: bool,
+    right_drag: Option<(ChessSquare, AnnotationBrush)>,
     last_drag_drop_ply: Option<usize>,
-    last_seen_ply: usize,
+    last_seen_ply: Option<usize>,
     anim: Option<(ChessPiece, ChessSquare, ChessSquare, f64)>,
     cached_legal_key: Option<(usize, ChessSquare)>,
     cached_legal: Vec<ChessMoveCandidate>,
+    cached_inspect_key: Option<(usize, ChessSquare, bool)>,
+    cached_inspect: Vec<ChessMoveCandidate>,
 }
 
 pub fn draw_chess_board(
@@ -109,21 +115,25 @@ pub fn draw_chess_board(
         .data_mut(|d| d.get_temp::<ChessEphemeral>(board_id))
         .unwrap_or_default();
 
-    // Update slide animation when ply advances via click / opponent / engine (skip drag-drop)
-    if input.view_ply != eph.last_seen_ply {
-        if is_live && input.view_ply == eph.last_seen_ply.saturating_add(1) {
-            if eph.last_drag_drop_ply == Some(input.view_ply) {
-                eph.anim = None;
-            } else if let Some((from, to)) = input.state.last_move_at(input.view_ply) {
-                if let Some(piece) = input.state.piece_at(to, input.view_ply) {
-                    eph.anim = Some((piece, from, to, now));
+    // Update slide animation & clear stale annotations when ply actually changes (not on first mount)
+    if eph.last_seen_ply != Some(input.view_ply) {
+        if let Some(prev) = eph.last_seen_ply {
+            if is_live && input.view_ply == prev.saturating_add(1) {
+                if eph.last_drag_drop_ply == Some(input.view_ply) {
+                    eph.anim = None;
+                } else if let Some((from, to)) = input.state.last_move_at(input.view_ply) {
+                    if let Some(piece) = input.state.piece_at(to, input.view_ply) {
+                        eph.anim = Some((piece, from, to, now));
+                    }
                 }
+            } else {
+                eph.anim = None;
             }
-        } else {
-            eph.anim = None;
+            input.annotations.clear();
         }
-        eph.last_seen_ply = input.view_ply;
+        eph.last_seen_ply = Some(input.view_ply);
         eph.cached_legal_key = None;
+        eph.cached_inspect_key = None;
     }
 
     // Legal targets cache (avoids recomputing every frame)
@@ -148,45 +158,93 @@ pub fn draw_chess_board(
         primary_down,
         primary_released,
         secondary_pressed,
+        secondary_press_mods,
+        secondary_down,
         secondary_released,
+        secondary_release_mods,
+        modifiers,
     ) = ctx.input(|i| {
+        let mut press_mods = None;
+        let mut rel_mods = None;
+        for ev in &i.events {
+            if let egui::Event::PointerButton {
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers,
+                ..
+            } = ev
+            {
+                if *pressed {
+                    press_mods = Some(*modifiers);
+                } else {
+                    rel_mods = Some(*modifiers);
+                }
+            }
+        }
         (
             i.pointer.interact_pos().or_else(|| i.pointer.hover_pos()),
             i.pointer.button_pressed(egui::PointerButton::Primary),
             i.pointer.primary_down(),
             i.pointer.button_released(egui::PointerButton::Primary),
             i.pointer.button_pressed(egui::PointerButton::Secondary),
+            press_mods.unwrap_or(i.modifiers),
+            i.pointer.button_down(egui::PointerButton::Secondary),
             i.pointer.button_released(egui::PointerButton::Secondary),
+            rel_mods.unwrap_or(i.modifiers),
+            i.modifiers,
         )
     });
 
     if input.pending_promotion.is_none() {
-        // Right-click arrows & clear premove
+        // Right-click marks, colored arrows, and piece move inspection
         if secondary_pressed {
-            *input.arrow_drag_start = pointer_pos.and_then(pos_to_sq);
+            eph.drag_origin = None;
+            eph.drag_pointer_down = false;
+            *input.selected = None;
             if pointer_pos.is_some_and(|p| board_rect.contains(p)) {
                 *input.premove = None;
             }
+            if let Some(orig) = pointer_pos.and_then(pos_to_sq) {
+                eph.right_drag =
+                    Some((orig, AnnotationBrush::from_modifiers(secondary_press_mods)));
+                ctx.request_repaint();
+            }
+        }
+        if eph.right_drag.is_some() && secondary_down {
+            ctx.request_repaint();
         }
         if secondary_released {
-            if let (Some(start), Some(end)) = (
-                input.arrow_drag_start.take(),
-                pointer_pos.and_then(pos_to_sq),
-            ) {
-                if start == end {
-                    input.arrows.clear();
-                } else if let Some(idx) = input.arrows.iter().position(|a| *a == (start, end)) {
-                    input.arrows.remove(idx);
+            if let Some((orig, init_brush)) = eph.right_drag.take() {
+                let has_mod = secondary_release_mods.shift
+                    || secondary_release_mods.ctrl
+                    || secondary_release_mods.command
+                    || secondary_release_mods.alt;
+                let brush = if has_mod {
+                    AnnotationBrush::from_modifiers(secondary_release_mods)
                 } else {
-                    input.arrows.push((start, end));
+                    init_brush
+                };
+                if let Some(dest) = pointer_pos.and_then(pos_to_sq) {
+                    if dest == orig {
+                        let turned_on = input.annotations.toggle_square(orig, brush);
+                        if turned_on && input.state.piece_at(orig, input.view_ply).is_some() {
+                            input.annotations.inspected = Some(orig);
+                        } else {
+                            input.annotations.inspected = None;
+                        }
+                    } else {
+                        input.annotations.toggle_arrow(orig, dest, brush);
+                        input.annotations.inspected = None;
+                    }
                 }
+                ctx.request_repaint();
             }
         }
 
-        // Primary press (0ms response — selects OR executes immediately on mousedown!)
+        // Primary press (0ms response — selects, executes, or inspects non-movable pieces)
         if primary_pressed {
             if let Some(pressed_sq) = pointer_pos.and_then(pos_to_sq) {
-                input.arrows.clear();
+                input.annotations.clear_drawings();
                 if is_live && input.interactive {
                     if let Some(from) = *input.selected {
                         if let Some(cand) = legal_targets.iter().find(|c| c.to == pressed_sq) {
@@ -198,6 +256,7 @@ pub fn draw_chess_board(
                                 output.submitted_uci = Some(uci);
                             }
                             *input.selected = None;
+                            input.annotations.inspected = None;
                             eph.drag_origin = None;
                             eph.drag_pointer_down = false;
                             ctx.request_repaint();
@@ -207,11 +266,24 @@ pub fn draw_chess_board(
                             .is_some_and(|p| p.side == input.state.turn())
                         {
                             *input.selected = Some(pressed_sq);
+                            input.annotations.inspected = None;
                             eph.drag_origin = Some(pressed_sq);
                             eph.drag_pointer_down = true;
                             ctx.request_repaint();
+                        } else if input.state.piece_at(pressed_sq, input.view_ply).is_some() {
+                            *input.selected = None;
+                            eph.drag_origin = None;
+                            eph.drag_pointer_down = false;
+                            input.annotations.inspected =
+                                if input.annotations.inspected == Some(pressed_sq) {
+                                    None
+                                } else {
+                                    Some(pressed_sq)
+                                };
+                            ctx.request_repaint();
                         } else {
                             *input.selected = None;
+                            input.annotations.inspected = None;
                             eph.drag_origin = None;
                             eph.drag_pointer_down = false;
                         }
@@ -221,21 +293,63 @@ pub fn draw_chess_board(
                         .is_some_and(|p| p.side == input.state.turn())
                     {
                         *input.selected = Some(pressed_sq);
+                        input.annotations.inspected = None;
                         eph.drag_origin = Some(pressed_sq);
                         eph.drag_pointer_down = true;
                         ctx.request_repaint();
+                    } else if input.state.piece_at(pressed_sq, input.view_ply).is_some() {
+                        *input.selected = None;
+                        input.annotations.inspected =
+                            if input.annotations.inspected == Some(pressed_sq) {
+                                None
+                            } else {
+                                Some(pressed_sq)
+                            };
+                        ctx.request_repaint();
+                    } else {
+                        input.annotations.inspected = None;
                     }
                 } else if is_live && input.allow_premove {
-                    // Allow queueing a premove while opponent thinks
                     let my_side = input.state.turn().opposite();
                     if let Some(from) = *input.selected {
-                        if pressed_sq != from {
+                        if eph.cached_inspect_key != Some((input.view_ply, from, true)) {
+                            eph.cached_inspect = input.state.premove_targets_from(from);
+                            eph.cached_inspect_key = Some((input.view_ply, from, true));
+                        }
+                        if pressed_sq != from
+                            && eph.cached_inspect.iter().any(|c| c.to == pressed_sq)
+                        {
                             *input.premove = Some((from, pressed_sq));
                             *input.selected = None;
+                            input.annotations.inspected = None;
                             eph.drag_origin = None;
+                        } else if input
+                            .state
+                            .piece_at(pressed_sq, input.view_ply)
+                            .is_some_and(|p| p.side == my_side)
+                        {
+                            if pressed_sq == from {
+                                *input.selected = None;
+                                eph.drag_origin = None;
+                            } else {
+                                *input.selected = Some(pressed_sq);
+                                eph.drag_origin = Some(pressed_sq);
+                                eph.drag_pointer_down = true;
+                            }
+                            input.annotations.inspected = None;
+                        } else if input.state.piece_at(pressed_sq, input.view_ply).is_some() {
+                            *input.selected = None;
+                            eph.drag_origin = None;
+                            input.annotations.inspected =
+                                if input.annotations.inspected == Some(pressed_sq) {
+                                    None
+                                } else {
+                                    Some(pressed_sq)
+                                };
                         } else {
                             *input.selected = None;
                             eph.drag_origin = None;
+                            input.annotations.inspected = None;
                         }
                     } else if input
                         .state
@@ -243,9 +357,33 @@ pub fn draw_chess_board(
                         .is_some_and(|p| p.side == my_side)
                     {
                         *input.selected = Some(pressed_sq);
+                        input.annotations.inspected = None;
                         eph.drag_origin = Some(pressed_sq);
                         eph.drag_pointer_down = true;
+                    } else if input.state.piece_at(pressed_sq, input.view_ply).is_some() {
+                        input.annotations.inspected =
+                            if input.annotations.inspected == Some(pressed_sq) {
+                                None
+                            } else {
+                                Some(pressed_sq)
+                            };
+                    } else {
+                        input.annotations.inspected = None;
                     }
+                    ctx.request_repaint();
+                } else {
+                    // Historical ply or Live TV: left-click any piece to inspect possible moves
+                    if input.state.piece_at(pressed_sq, input.view_ply).is_some() {
+                        input.annotations.inspected =
+                            if input.annotations.inspected == Some(pressed_sq) {
+                                None
+                            } else {
+                                Some(pressed_sq)
+                            };
+                    } else {
+                        input.annotations.inspected = None;
+                    }
+                    ctx.request_repaint();
                 }
             } else {
                 *input.selected = None;
@@ -275,6 +413,7 @@ pub fn draw_chess_board(
                                 output.submitted_uci = Some(uci);
                             }
                             *input.selected = None;
+                            input.annotations.inspected = None;
                         } else if input
                             .state
                             .piece_at(drop_sq, input.view_ply)
@@ -285,8 +424,16 @@ pub fn draw_chess_board(
                             *input.selected = None;
                         }
                     } else if is_live && input.allow_premove {
-                        *input.premove = Some((from, drop_sq));
-                        *input.selected = None;
+                        let targets =
+                            if eph.cached_inspect_key == Some((input.view_ply, from, true)) {
+                                eph.cached_inspect.clone()
+                            } else {
+                                input.state.premove_targets_from(from)
+                            };
+                        if targets.iter().any(|c| c.to == drop_sq) {
+                            *input.premove = Some((from, drop_sq));
+                            *input.selected = None;
+                        }
                     }
                 }
             }
@@ -299,6 +446,56 @@ pub fn draw_chess_board(
     if is_dragging {
         ctx.request_repaint();
     }
+
+    // Resolve active move hints (legal own > premove > right-hold / inspected piece)
+    let active_hints: (Vec<ChessMoveCandidate>, MoveHintStyle, Option<ChessSquare>) =
+        if is_live && input.interactive && input.selected.is_some() {
+            (legal_targets.clone(), MoveHintStyle::LegalOwn, None)
+        } else if is_live && input.allow_premove && input.selected.is_some() {
+            let sel = input.selected.unwrap();
+            if eph.cached_inspect_key != Some((input.view_ply, sel, true)) {
+                eph.cached_inspect = input.state.premove_targets_from(sel);
+                eph.cached_inspect_key = Some((input.view_ply, sel, true));
+            }
+            (eph.cached_inspect.clone(), MoveHintStyle::Premove, None)
+        } else if let Some(inspect_sq) = eph
+            .right_drag
+            .map(|(o, _)| o)
+            .or(input.annotations.inspected)
+        {
+            if let Some(piece) = input.state.piece_at(inspect_sq, input.view_ply) {
+                if eph.cached_inspect_key != Some((input.view_ply, inspect_sq, false)) {
+                    eph.cached_inspect =
+                        input.state.possible_targets_at(inspect_sq, input.view_ply);
+                    eph.cached_inspect_key = Some((input.view_ply, inspect_sq, false));
+                }
+                let style = if piece.side == input.orientation {
+                    MoveHintStyle::InspectedOwn
+                } else {
+                    MoveHintStyle::InspectedOpponent
+                };
+                (eph.cached_inspect.clone(), style, Some(inspect_sq))
+            } else {
+                (Vec::new(), MoveHintStyle::InspectedOwn, None)
+            }
+        } else {
+            (Vec::new(), MoveHintStyle::LegalOwn, None)
+        };
+
+    // Live right-drag preview state
+    let hover_sq = pointer_pos.and_then(pos_to_sq);
+    let live_right = eph.right_drag.map(|(orig, init_brush)| {
+        let has_mod = modifiers.shift || modifiers.ctrl || modifiers.command || modifiers.alt;
+        let brush = if has_mod {
+            AnnotationBrush::from_modifiers(modifiers)
+        } else {
+            init_brush
+        };
+        (orig, hover_sq.unwrap_or(orig), brush)
+    });
+    let preview_endpoints = live_right
+        .filter(|(o, d, _)| o != d)
+        .map(|(o, d, _)| (o, d));
 
     // Outer tactile wood frame + subtle inner bevel shadow
     let frame_rect = board_rect.expand(frame_pad);
@@ -355,13 +552,11 @@ pub fn draw_chess_board(
     };
     let last_mv = input.state.last_move_at(input.view_ply);
     let check_sq = input.state.king_square_in_check(input.view_ply);
-    let hover_sq = pointer_pos.and_then(pos_to_sq);
 
     let last_move_overlay = Color32::from_rgba_unmultiplied(155, 199, 0, 108);
     let sel_overlay = Color32::from_rgba_unmultiplied(20, 85, 30, 118);
     let premove_overlay = Color32::from_rgba_unmultiplied(32, 58, 148, 128);
-    let dest_dot = Color32::from_rgba_unmultiplied(20, 85, 30, 135);
-    let dest_hover = Color32::from_rgba_unmultiplied(20, 85, 30, 76);
+    let inspect_overlay = Color32::from_rgba_unmultiplied(212, 124, 34, 72);
 
     let pixels_per_point = ctx.pixels_per_point();
     let sprite_px = quantize_sprite_px(sq_px, pixels_per_point);
@@ -382,7 +577,7 @@ pub fn draw_chess_board(
         eph.anim = None;
     }
 
-    // Pass 1: squares, highlights, radial check glow, coordinates, legal hints
+    // Pass 1: squares, highlights, subtle mark fills, radial check glow, coordinates
     for row in 0..8u8 {
         for col in 0..8u8 {
             let (file, rank) = match input.orientation {
@@ -412,8 +607,19 @@ pub fn draw_chess_board(
             if *input.selected == Some(sq) {
                 painter.rect_filled(rect, 0.0, sel_overlay);
             }
+            if active_hints.2 == Some(sq) {
+                painter.rect_filled(rect, 0.0, inspect_overlay);
+            }
+            if let Some(mark) = input.annotations.squares.iter().find(|m| m.key == sq) {
+                let pending_erase =
+                    live_right.is_some_and(|(o, d, b)| o == d && o == sq && b == mark.brush);
+                paint_square_mark_fill(&painter, rect, mark.brush, false, pending_erase);
+            } else if let Some((o, d, b)) = live_right {
+                if o == d && o == sq {
+                    paint_square_mark_fill(&painter, rect, b, true, false);
+                }
+            }
             if check_sq == Some(sq) {
-                // Authentic radial crimson check glow (matches Chessground square.check)
                 let center = rect.center();
                 for (rad_mul, alpha) in [(0.52f32, 42u8), (0.42, 72), (0.31, 108), (0.20, 140)] {
                     painter.circle_filled(
@@ -424,20 +630,7 @@ pub fn draw_chess_board(
                 }
             }
 
-            if let Some(cand) = legal_targets.iter().find(|c| c.to == sq) {
-                if hover_sq == Some(sq) {
-                    painter.rect_filled(rect, 0.0, dest_hover);
-                } else if cand.is_capture {
-                    painter.rect_stroke(
-                        rect.shrink(sq_px * 0.045),
-                        sq_px * 0.42,
-                        Stroke::new((sq_px * 0.085).clamp(3.0, 7.0), dest_dot),
-                        StrokeKind::Inside,
-                    );
-                } else {
-                    painter.circle_filled(rect.center(), sq_px * 0.145, dest_dot);
-                }
-            } else if is_dragging && hover_sq == Some(sq) {
+            if is_dragging && hover_sq == Some(sq) {
                 painter.rect_stroke(
                     rect.shrink(1.5),
                     0.0,
@@ -522,20 +715,66 @@ pub fn draw_chess_board(
         }
     }
 
-    // Arrows overlay (right-click drag)
-    for &(from, to) in input.arrows.iter() {
-        draw_arrow(
+    // Pass 3 (above pieces): move/premove/inspect hints, square rings, and crisp arrows
+    for cand in &active_hints.0 {
+        paint_move_hint(
             &painter,
-            sq_to_rect(from).center(),
-            sq_to_rect(to).center(),
-            Color32::from_rgba_unmultiplied(
-                input.palette.warning.r(),
-                input.palette.warning.g(),
-                input.palette.warning.b(),
-                185,
-            ),
-            sq_px * 0.11,
+            sq_to_rect(cand.to),
+            cand.is_capture,
+            hover_sq == Some(cand.to),
+            active_hints.1,
         );
+    }
+
+    for mark in &input.annotations.squares {
+        let pending_erase =
+            live_right.is_some_and(|(o, d, b)| o == d && o == mark.key && b == mark.brush);
+        paint_square_mark_ring(
+            &painter,
+            sq_to_rect(mark.key),
+            mark.brush,
+            false,
+            pending_erase,
+        );
+    }
+    if let Some((o, d, b)) = live_right {
+        if o == d && !input.annotations.is_pending_erase(o, o, b) {
+            paint_square_mark_ring(&painter, sq_to_rect(o), b, true, false);
+        }
+    }
+
+    for arrow in &input.annotations.arrows {
+        let pending_erase = live_right
+            .is_some_and(|(o, d, b)| o == arrow.from && d == arrow.to && b == arrow.brush);
+        let shorten = input
+            .annotations
+            .arrow_dest_count(arrow.to, preview_endpoints)
+            > 1;
+        paint_annotation_arrow(
+            &painter,
+            sq_to_rect(arrow.from).center(),
+            sq_to_rect(arrow.to).center(),
+            sq_px,
+            arrow.brush,
+            false,
+            pending_erase,
+            shorten,
+        );
+    }
+    if let Some((o, d, b)) = live_right {
+        if o != d && !input.annotations.is_pending_erase(o, d, b) {
+            let shorten = input.annotations.arrow_dest_count(d, Some((o, d))) > 1;
+            paint_annotation_arrow(
+                &painter,
+                sq_to_rect(o).center(),
+                sq_to_rect(d).center(),
+                sq_px,
+                b,
+                true,
+                false,
+                shorten,
+            );
+        }
     }
 
     // Floating dragged piece with lifted shadow
@@ -641,20 +880,6 @@ pub fn draw_chess_board(
     output
 }
 
-fn draw_arrow(painter: &egui::Painter, from: Pos2, to: Pos2, color: Color32, width: f32) {
-    let dir = (to - from).normalized();
-    let head = to - dir * width * 1.8;
-    painter.line_segment([from, head], Stroke::new(width, color));
-    let perp = Vec2::new(-dir.y, dir.x);
-    let left = head + perp * width * 1.3;
-    let right = head - perp * width * 1.3;
-    painter.add(egui::Shape::convex_polygon(
-        vec![to, left, right],
-        color,
-        Stroke::NONE,
-    ));
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -668,8 +893,7 @@ mod tests {
         let mut selected = None;
         let mut premove = None;
         let mut pending_promotion = None;
-        let mut arrows = Vec::new();
-        let mut arrow_drag_start = None;
+        let mut annotations = BoardAnnotations::default();
 
         let make_input = |events: Vec<egui::Event>| egui::RawInput {
             screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 640.0))),
@@ -694,8 +918,7 @@ mod tests {
                     selected: &mut selected,
                     premove: &mut premove,
                     pending_promotion: &mut pending_promotion,
-                    arrows: &mut arrows,
-                    arrow_drag_start: &mut arrow_drag_start,
+                    annotations: &mut annotations,
                 },
             );
         });
@@ -734,8 +957,7 @@ mod tests {
                         selected: &mut selected,
                         premove: &mut premove,
                         pending_promotion: &mut pending_promotion,
-                        arrows: &mut arrows,
-                        arrow_drag_start: &mut arrow_drag_start,
+                        annotations: &mut annotations,
                     },
                 );
             },
@@ -767,8 +989,7 @@ mod tests {
                         selected: &mut selected,
                         premove: &mut premove,
                         pending_promotion: &mut pending_promotion,
-                        arrows: &mut arrows,
-                        arrow_drag_start: &mut arrow_drag_start,
+                        annotations: &mut annotations,
                     },
                 );
             },
@@ -802,8 +1023,7 @@ mod tests {
                         selected: &mut selected,
                         premove: &mut premove,
                         pending_promotion: &mut pending_promotion,
-                        arrows: &mut arrows,
-                        arrow_drag_start: &mut arrow_drag_start,
+                        annotations: &mut annotations,
                     },
                 )
                 .submitted_uci;
@@ -811,5 +1031,130 @@ mod tests {
         );
         out4.textures_delta.clear();
         assert_eq!(submitted.as_deref(), Some("e2e4"));
+    }
+
+    #[test]
+    fn right_click_marks_square_inspects_moves_and_right_drag_draws_arrow() {
+        let ctx = egui::Context::default();
+        let mut cache = SvgAssetCache::default();
+        let state = ChessMatchState::new_startpos();
+        let palette = HydePalette::gruvbox_retro();
+        let mut selected = None;
+        let mut premove = None;
+        let mut pending_promotion = None;
+        let mut annotations = BoardAnnotations::default();
+
+        let make_input = |events: Vec<egui::Event>| egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(640.0, 640.0))),
+            events,
+            ..Default::default()
+        };
+
+        let sq_px = (640.0 - 24.0 - 8.0) / 8.0;
+        let origin = 16.0;
+        let b8 = Pos2::new(origin + 1.5 * sq_px, origin + 0.5 * sq_px);
+        let c6 = Pos2::new(origin + 2.5 * sq_px, origin + 2.5 * sq_px);
+        let d4 = Pos2::new(origin + 3.5 * sq_px, origin + 4.5 * sq_px);
+
+        let mut run = |events, ann: &mut BoardAnnotations<ChessSquare>| {
+            let mut out = ctx.run_ui(make_input(events), |ui| {
+                let _ = draw_chess_board(
+                    ui,
+                    &mut cache,
+                    ChessBoardInput {
+                        state: &state,
+                        view_ply: 0,
+                        orientation: PlayerSide::First,
+                        style: ChessPieceStyle::Cburnett,
+                        surface: ChessBoardSurface::LichessBrown,
+                        palette: &palette,
+                        interactive: true,
+                        allow_premove: false,
+                        selected: &mut selected,
+                        premove: &mut premove,
+                        pending_promotion: &mut pending_promotion,
+                        annotations: ann,
+                    },
+                );
+            });
+            out.textures_delta.clear();
+        };
+
+        // Warm frame
+        run(vec![], &mut annotations);
+
+        // Right-click on opponent's knight (b8): marks square Green & inspects possible moves
+        run(
+            vec![
+                egui::Event::PointerMoved(b8),
+                egui::Event::PointerButton {
+                    pos: b8,
+                    button: egui::PointerButton::Secondary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            &mut annotations,
+        );
+        run(
+            vec![egui::Event::PointerButton {
+                pos: b8,
+                button: egui::PointerButton::Secondary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            &mut annotations,
+        );
+        assert_eq!(annotations.squares.len(), 1);
+        assert_eq!(annotations.squares[0].key, ChessSquare::new(1, 7).unwrap());
+        assert_eq!(annotations.squares[0].brush, AnnotationBrush::Green);
+        assert_eq!(annotations.inspected, Some(ChessSquare::new(1, 7).unwrap()));
+
+        // Right-drag b8 -> c6 with Shift draws Red arrow and clears inspected
+        run(
+            vec![
+                egui::Event::PointerMoved(b8),
+                egui::Event::PointerButton {
+                    pos: b8,
+                    button: egui::PointerButton::Secondary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::SHIFT,
+                },
+            ],
+            &mut annotations,
+        );
+        run(
+            vec![
+                egui::Event::PointerMoved(c6),
+                egui::Event::PointerButton {
+                    pos: c6,
+                    button: egui::PointerButton::Secondary,
+                    pressed: false,
+                    modifiers: egui::Modifiers::SHIFT,
+                },
+            ],
+            &mut annotations,
+        );
+        assert_eq!(annotations.arrows.len(), 1);
+        assert_eq!(annotations.arrows[0].from, ChessSquare::new(1, 7).unwrap());
+        assert_eq!(annotations.arrows[0].to, ChessSquare::new(2, 5).unwrap());
+        assert_eq!(annotations.arrows[0].brush, AnnotationBrush::Red);
+        assert_eq!(annotations.inspected, None);
+
+        // Left-click on empty square d4 clears drawings cleanly
+        run(
+            vec![
+                egui::Event::PointerMoved(d4),
+                egui::Event::PointerButton {
+                    pos: d4,
+                    button: egui::PointerButton::Primary,
+                    pressed: true,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+            &mut annotations,
+        );
+        assert!(annotations.squares.is_empty());
+        assert!(annotations.arrows.is_empty());
     }
 }

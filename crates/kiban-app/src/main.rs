@@ -10,6 +10,7 @@ pub struct LaunchOptions {
     pub initial_game: Option<GameKind>,
     pub theme_override: Option<ThemePreference>,
     pub qa_demo_board: bool,
+    pub qa_demo_annotations: bool,
 }
 
 fn parse_launch_options() -> LaunchOptions {
@@ -21,6 +22,10 @@ fn parse_launch_options() -> LaunchOptions {
             "--chess" | "chess" => opts.initial_game = Some(GameKind::Chess),
             "--shogi" | "shogi" => opts.initial_game = Some(GameKind::Shogi),
             "--qa-board" => opts.qa_demo_board = true,
+            "--qa-annotations" => {
+                opts.qa_demo_board = true;
+                opts.qa_demo_annotations = true;
+            }
             "--theme" => {
                 if let Some(val) = args.get(i + 1) {
                     opts.theme_override = ThemePreference::from_cli_str(val);

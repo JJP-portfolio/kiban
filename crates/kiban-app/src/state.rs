@@ -1,6 +1,6 @@
 use kiban_chess::{ChessMatchState, ChessSquare};
 use kiban_protocol::{AccountStreamEvent, NormalizedGameStreamEvent, OngoingGame, TvStreamEvent};
-use kiban_render::ShogiSelection;
+use kiban_render::{BoardAnnotations, ShogiAnnotationAnchor, ShogiSelection};
 use kiban_shogi::{ShogiMatchState, ShogiSquare};
 use kiban_types::{
     AiChallengeRequest, ChallengeSummary, ChatMessage, ClockSnapshot, ColorChoice, EngineProfile,
@@ -78,13 +78,13 @@ pub enum BoardState {
         selected: Option<ChessSquare>,
         premove: Option<(ChessSquare, ChessSquare)>,
         pending_promotion: Option<(ChessSquare, ChessSquare)>,
-        arrows: Vec<(ChessSquare, ChessSquare)>,
-        arrow_drag_start: Option<ChessSquare>,
+        annotations: BoardAnnotations<ChessSquare>,
     },
     Shogi {
         match_state: ShogiMatchState,
         selected: Option<ShogiSelection>,
         pending_promotion: Option<(ShogiSquare, ShogiSquare)>,
+        annotations: BoardAnnotations<ShogiAnnotationAnchor>,
     },
 }
 
@@ -121,6 +121,20 @@ impl BoardState {
         match self {
             BoardState::Chess { match_state, .. } => &match_state.uci_moves,
             BoardState::Shogi { match_state, .. } => &match_state.usi_moves,
+        }
+    }
+
+    pub fn has_annotations(&self) -> bool {
+        match self {
+            BoardState::Chess { annotations, .. } => !annotations.is_empty(),
+            BoardState::Shogi { annotations, .. } => !annotations.is_empty(),
+        }
+    }
+
+    pub fn clear_annotations(&mut self) {
+        match self {
+            BoardState::Chess { annotations, .. } => annotations.clear(),
+            BoardState::Shogi { annotations, .. } => annotations.clear(),
         }
     }
 }

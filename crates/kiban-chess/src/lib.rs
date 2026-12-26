@@ -286,22 +286,166 @@ impl ChessMatchState {
 
     /// Returns legal move destinations from `from` at the live (latest) ply.
     pub fn legal_targets_from(&self, from: ChessSquare) -> Vec<ChessMoveCandidate> {
-        let pos = self.pos_at(self.ply_count());
+        let ply = self.ply_count();
+        if !self
+            .piece_at(from, ply)
+            .is_some_and(|p| p.side == self.turn_at(ply))
+        {
+            return Vec::new();
+        }
+        self.possible_targets_at(from, ply)
+    }
+
+    /// Returns possible move destinations for any piece at `ply` (including opponent pieces
+    /// and historical plies).
+    pub fn possible_targets_at(&self, from: ChessSquare, ply: usize) -> Vec<ChessMoveCandidate> {
+        let pos = self.pos_at(ply);
         let src = from.to_shakmaty();
+        let Some(piece) = pos.board().piece_at(src) else {
+            return Vec::new();
+        };
+
+        if piece.color == pos.turn() {
+            return collect_legal_from(pos, src);
+        }
+
+        let swapped_opt = match pos.clone().swap_turn() {
+            Ok(s) => Some(s),
+            Err(e) => e.ignore_impossible_check().ok(),
+        };
+        if let Some(swapped) = swapped_opt {
+            return collect_legal_from(&swapped, src);
+        }
+
+        // Geometric fallback when the current side-to-move's king is in an impossible check state.
         let mut out: Vec<ChessMoveCandidate> = Vec::new();
-        for mv in pos.legal_moves() {
-            if mv.from() == Some(src) {
-                let to = ChessSquare::from_shakmaty(mv.to());
-                let requires_promotion = mv.promotion().is_some();
-                let is_capture = mv.is_capture();
-                if let Some(existing) = out.iter_mut().find(|c| c.to == to) {
-                    existing.requires_promotion |= requires_promotion;
-                    existing.is_capture |= is_capture;
-                } else {
+        let promo_rank = match piece.color {
+            Color::White => 7u8,
+            Color::Black => 0u8,
+        };
+        if piece.role == Role::Pawn {
+            let dir: i8 = match piece.color {
+                Color::White => 1,
+                Color::Black => -1,
+            };
+            let home_rank: u8 = match piece.color {
+                Color::White => 1,
+                Color::Black => 6,
+            };
+            let next_rank = from.rank as i8 + dir;
+            if (0..8).contains(&next_rank) {
+                let f1 = ChessSquare::new(from.file, next_rank as u8).expect("valid");
+                if pos.board().piece_at(f1.to_shakmaty()).is_none() {
+                    out.push(ChessMoveCandidate {
+                        to: f1,
+                        is_capture: false,
+                        requires_promotion: f1.rank == promo_rank,
+                    });
+                    if from.rank == home_rank {
+                        let f2 =
+                            ChessSquare::new(from.file, (from.rank as i8 + dir * 2) as u8).unwrap();
+                        if pos.board().piece_at(f2.to_shakmaty()).is_none() {
+                            out.push(ChessMoveCandidate {
+                                to: f2,
+                                is_capture: false,
+                                requires_promotion: false,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        for dst in pos.board().attacks_from(src) {
+            if pos.board().color_at(dst) == Some(piece.color) {
+                continue;
+            }
+            let to = ChessSquare::from_shakmaty(dst);
+            let occupied_enemy = pos.board().color_at(dst).is_some();
+            if piece.role == Role::Pawn && !occupied_enemy {
+                continue;
+            }
+            if !out.iter().any(|c| c.to == to) {
+                out.push(ChessMoveCandidate {
+                    to,
+                    is_capture: occupied_enemy,
+                    requires_promotion: piece.role == Role::Pawn && to.rank == promo_rank,
+                });
+            }
+        }
+        out
+    }
+
+    /// Returns Chessground-style geometric premove destinations from `from` at the live ply.
+    pub fn premove_targets_from(&self, from: ChessSquare) -> Vec<ChessMoveCandidate> {
+        let ply = self.ply_count();
+        let Some(piece) = self.piece_at(from, ply) else {
+            return Vec::new();
+        };
+        let is_white = piece.side == PlayerSide::First;
+        let dir: i8 = if is_white { 1 } else { -1 };
+        let pawn_home: u8 = if is_white { 1 } else { 6 };
+        let promo_rank: u8 = if is_white { 7 } else { 0 };
+        let back_rank: u8 = if is_white { 0 } else { 7 };
+
+        let mut out = Vec::new();
+        for rank in 0..8u8 {
+            for file in 0..8u8 {
+                if file == from.file && rank == from.rank {
+                    continue;
+                }
+                let to = ChessSquare { file, rank };
+                let df = file as i8 - from.file as i8;
+                let dr = rank as i8 - from.rank as i8;
+                let adf = df.abs();
+                let adr = dr.abs();
+
+                let valid = match piece.role {
+                    ChessRole::Pawn => {
+                        if adf == 0 {
+                            dr == dir || (from.rank == pawn_home && dr == dir * 2)
+                        } else {
+                            adf == 1 && dr == dir
+                        }
+                    }
+                    ChessRole::Knight => (adf == 1 && adr == 2) || (adf == 2 && adr == 1),
+                    ChessRole::Bishop => adf == adr,
+                    ChessRole::Rook => (df == 0) ^ (dr == 0),
+                    ChessRole::Queen => adf == adr || ((df == 0) ^ (dr == 0)),
+                    ChessRole::King => {
+                        let normal = adf <= 1 && adr <= 1;
+                        let friendly_rook_at = |sq: ChessSquare| {
+                            self.piece_at(sq, ply)
+                                .is_some_and(|p| p.side == piece.side && p.role == ChessRole::Rook)
+                        };
+                        let has_home_rook = friendly_rook_at(ChessSquare {
+                            file: 0,
+                            rank: back_rank,
+                        }) || friendly_rook_at(ChessSquare {
+                            file: 7,
+                            rank: back_rank,
+                        });
+                        let castle = from.rank == back_rank
+                            && to.rank == back_rank
+                            && ((from.file == 4
+                                && ((to.file == 2
+                                    && friendly_rook_at(ChessSquare {
+                                        file: 0,
+                                        rank: back_rank,
+                                    }))
+                                    || (to.file == 6
+                                        && friendly_rook_at(ChessSquare {
+                                            file: 7,
+                                            rank: back_rank,
+                                        }))))
+                                || (has_home_rook && friendly_rook_at(to)));
+                        normal || castle
+                    }
+                };
+                if valid {
                     out.push(ChessMoveCandidate {
                         to,
-                        is_capture,
-                        requires_promotion,
+                        is_capture: self.piece_at(to, ply).is_some(),
+                        requires_promotion: piece.role == ChessRole::Pawn && rank == promo_rank,
                     });
                 }
             }
@@ -488,6 +632,28 @@ impl ChessMatchState {
     }
 }
 
+fn collect_legal_from(pos: &Chess, src: Square) -> Vec<ChessMoveCandidate> {
+    let mut out: Vec<ChessMoveCandidate> = Vec::new();
+    for mv in pos.legal_moves() {
+        if mv.from() == Some(src) {
+            let to = ChessSquare::from_shakmaty(mv.to());
+            let requires_promotion = mv.promotion().is_some();
+            let is_capture = mv.is_capture();
+            if let Some(existing) = out.iter_mut().find(|c| c.to == to) {
+                existing.requires_promotion |= requires_promotion;
+                existing.is_capture |= is_capture;
+            } else {
+                out.push(ChessMoveCandidate {
+                    to,
+                    is_capture,
+                    requires_promotion,
+                });
+            }
+        }
+    }
+    out
+}
+
 trait PlaySanExt {
     fn play_unchecked_san(self, mv: &Move) -> (Self, SanPlus)
     where
@@ -570,5 +736,67 @@ mod tests {
             .is_ok());
         let mat = state.material_summary_at(state.ply_count());
         assert_eq!(mat.net_points_first, -2); // Black is up two pawns before e2f2
+    }
+
+    #[test]
+    fn possible_targets_at_works_for_opponent_and_under_check() {
+        // After 1. e4 e5 2. Qh5 (White to move? No, Black to move; inspect White Qh5 and check fallback)
+        let mut game = ChessMatchState::new_startpos();
+        game.apply_uci("e2e4").unwrap();
+        game.apply_uci("e7e5").unwrap();
+        game.apply_uci("d1h5").unwrap(); // Black to move; inspect White's Queen on h5
+        let qh5 = ChessSquare::new(7, 4).unwrap();
+        let targets = game.possible_targets_at(qh5, game.ply_count());
+        assert!(targets
+            .iter()
+            .any(|c| c.to == ChessSquare::new(5, 6).unwrap() && c.is_capture)); // Qxf7
+        assert!(targets
+            .iter()
+            .any(|c| c.to == ChessSquare::new(4, 4).unwrap() && c.is_capture)); // Qxe5
+
+        // Put Black in check with 4. Qxf7+?! No, use Scholar-like check with Qe5+: 3... b6 4. Qxe5+
+        game.apply_uci("b7b6").unwrap();
+        game.apply_uci("h5e5").unwrap(); // Check on Black king e8; inspect White Queen e5 (opponent of side-to-move)
+        let qe5 = ChessSquare::new(4, 4).unwrap();
+        let under_check_targets = game.possible_targets_at(qe5, game.ply_count());
+        assert!(under_check_targets
+            .iter()
+            .any(|c| c.to == ChessSquare::new(6, 6).unwrap() && c.is_capture)); // Qxg7 (g7 pawn blocks h8)
+        assert!(under_check_targets
+            .iter()
+            .any(|c| c.to == ChessSquare::new(4, 7).unwrap())); // e8
+
+        // Historical ply 0: inspect Black knight b8 before any move
+        let nb8 = ChessSquare::new(1, 7).unwrap();
+        let ply0_targets = game.possible_targets_at(nb8, 0);
+        let sqs: Vec<ChessSquare> = ply0_targets.into_iter().map(|c| c.to).collect();
+        assert_eq!(sqs.len(), 2);
+        assert!(sqs.contains(&ChessSquare::new(0, 5).unwrap()));
+        assert!(sqs.contains(&ChessSquare::new(2, 5).unwrap()));
+    }
+
+    #[test]
+    fn premove_targets_match_chessground_mobility() {
+        let mut game = ChessMatchState::new_startpos();
+        game.apply_uci("e2e4").unwrap(); // Black to move; check White pawn e4 and White king e1
+        let e4 = ChessSquare::new(4, 3).unwrap();
+        let e4_pre = game.premove_targets_from(e4);
+        let to_set: Vec<ChessSquare> = e4_pre.into_iter().map(|c| c.to).collect();
+        assert_eq!(to_set.len(), 3); // d5, e5, f5
+        assert!(to_set.contains(&ChessSquare::new(3, 4).unwrap()));
+        assert!(to_set.contains(&ChessSquare::new(4, 4).unwrap()));
+        assert!(to_set.contains(&ChessSquare::new(5, 4).unwrap()));
+
+        let e1 = ChessSquare::new(4, 0).unwrap();
+        let k_pre = game.premove_targets_from(e1);
+        assert!(k_pre
+            .iter()
+            .any(|c| c.to == ChessSquare::new(6, 0).unwrap())); // O-O
+        assert!(k_pre
+            .iter()
+            .any(|c| c.to == ChessSquare::new(2, 0).unwrap())); // O-O-O
+        assert!(k_pre
+            .iter()
+            .any(|c| c.to == ChessSquare::new(7, 0).unwrap())); // rook-click castle
     }
 }

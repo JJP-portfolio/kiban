@@ -24,6 +24,7 @@ pub enum UiIcon {
     SparkHint,
     Copy,
     Refresh,
+    ClearMarks,
 }
 
 /// Paints a crisp anti-aliased vector icon centered inside `rect`.
@@ -344,6 +345,16 @@ pub fn paint_icon(painter: &Painter, rect: Rect, icon: UiIcon, color: Color32) {
             );
             painter.rect_stroke(back, 2.0, stroke, egui::StrokeKind::Inside);
             painter.rect_stroke(front, 2.0, stroke, egui::StrokeKind::Inside);
+        }
+        UiIcon::ClearMarks => {
+            painter.circle_stroke(c, s * 0.68, stroke);
+            painter.line_segment(
+                [
+                    Pos2::new(c.x - s * 0.72, c.y + s * 0.72),
+                    Pos2::new(c.x + s * 0.72, c.y - s * 0.72),
+                ],
+                Stroke::new(sw * 1.15, color),
+            );
         }
     }
 }

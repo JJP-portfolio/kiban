@@ -479,20 +479,39 @@ impl ShogiMatchState {
 
     /// Returns legal normal move destinations from `from` (checked via `LiteLegalityChecker`).
     pub fn legal_targets_from(&self, from: ShogiSquare) -> Vec<ShogiMoveCandidate> {
-        let pos = self.pos_at(self.ply_count());
-        let Some(piece) = pos.piece_at(from.to_core()) else {
-            return Vec::new();
-        };
-        let (pk, c) = piece.to_parts();
-        if color_to_side(c) != self.turn() {
+        let ply = self.ply_count();
+        if !self
+            .piece_at(from, ply)
+            .is_some_and(|p| p.side == self.turn_at(ply))
+        {
             return Vec::new();
         }
-        let checker = LiteLegalityChecker;
-        let all_legal = checker.all_legal_moves_partial(pos);
+        self.possible_targets_at(from, ply)
+    }
+
+    /// Returns possible normal move destinations for any piece at `ply` (including opponent pieces
+    /// and historical plies).
+    pub fn possible_targets_at(&self, from: ShogiSquare, ply: usize) -> Vec<ShogiMoveCandidate> {
+        let base_pos = self.pos_at(ply);
+        let Some(piece) = base_pos.piece_at(from.to_core()) else {
+            return Vec::new();
+        };
+        let (pk, piece_color) = piece.to_parts();
         let core_from = from.to_core();
         let kind = ShogiPieceKind::from_core(pk);
-        let side = color_to_side(c);
+        let side = color_to_side(piece_color);
 
+        let mut cloned;
+        let eval_pos = if base_pos.side_to_move() == piece_color {
+            base_pos
+        } else {
+            cloned = base_pos.clone();
+            cloned.side_to_move_set(piece_color);
+            &cloned
+        };
+
+        let checker = LiteLegalityChecker;
+        let all_legal = checker.all_legal_moves_partial(eval_pos);
         let mut out: Vec<ShogiMoveCandidate> = Vec::new();
         for mv in all_legal {
             if let Move::Normal { from: mf, to, .. } = mv {
@@ -501,10 +520,62 @@ impl ShogiMatchState {
                     if !out.iter().any(|cand| cand.to == dst) {
                         out.push(ShogiMoveCandidate {
                             to: dst,
-                            is_capture: pos.piece_at(to).is_some(),
+                            is_capture: eval_pos.piece_at(to).is_some(),
                             promotion: promotion_status(from, dst, kind, side),
                         });
                     }
+                }
+            }
+        }
+
+        // Fallback when inspecting the non-active side while the active king is in check.
+        if out.is_empty() && base_pos.side_to_move() != piece_color {
+            let guide = kind.movement_guide();
+            let dir_mul: i8 = match side {
+                PlayerSide::First => 1,
+                PlayerSide::Second => -1,
+            };
+            for &(df, dr) in guide.steps {
+                let nf = from.file as i8 + df * dir_mul;
+                let nr = from.rank as i8 + dr * dir_mul;
+                if let Some(dst) = (1..=9)
+                    .contains(&nf)
+                    .then(|| ShogiSquare::new(nf as u8, nr as u8))
+                    .flatten()
+                {
+                    let occ = base_pos.piece_at(dst.to_core());
+                    if occ.is_some_and(|p| p.to_parts().1 == piece_color) {
+                        continue;
+                    }
+                    out.push(ShogiMoveCandidate {
+                        to: dst,
+                        is_capture: occ.is_some(),
+                        promotion: promotion_status(from, dst, kind, side),
+                    });
+                }
+            }
+            for &(df, dr) in guide.slides {
+                let mut nf = from.file as i8 + df * dir_mul;
+                let mut nr = from.rank as i8 + dr * dir_mul;
+                while (1..=9).contains(&nf) && (1..=9).contains(&nr) {
+                    let dst = ShogiSquare {
+                        file: nf as u8,
+                        rank: nr as u8,
+                    };
+                    let occ = base_pos.piece_at(dst.to_core());
+                    if occ.is_some_and(|p| p.to_parts().1 == piece_color) {
+                        break;
+                    }
+                    out.push(ShogiMoveCandidate {
+                        to: dst,
+                        is_capture: occ.is_some(),
+                        promotion: promotion_status(from, dst, kind, side),
+                    });
+                    if occ.is_some() {
+                        break;
+                    }
+                    nf += df * dir_mul;
+                    nr += dr * dir_mul;
                 }
             }
         }
@@ -513,18 +584,83 @@ impl ShogiMatchState {
 
     /// Returns legal drop squares for a hand piece (`Nifu`, `Uchifuzume`, dead ranks, and check evasion enforced).
     pub fn legal_drop_squares(&self, kind: ShogiPieceKind) -> Vec<ShogiSquare> {
-        let pos = self.pos_at(self.ply_count());
-        let color = pos.side_to_move();
+        let ply = self.ply_count();
+        self.possible_drops_at(self.turn_at(ply), kind, ply)
+    }
+
+    /// Returns possible drop squares for `side`'s hand piece `kind` at `ply` (including opponent
+    /// hand pieces and historical plies).
+    pub fn possible_drops_at(
+        &self,
+        side: PlayerSide,
+        kind: ShogiPieceKind,
+        ply: usize,
+    ) -> Vec<ShogiSquare> {
+        let base_pos = self.pos_at(ply);
+        let color = side_to_color(side);
+        if base_pos
+            .hand_of_a_player(color)
+            .count(kind.to_core())
+            .unwrap_or(0)
+            == 0
+        {
+            return Vec::new();
+        }
+        let mut cloned;
+        let eval_pos = if base_pos.side_to_move() == color {
+            base_pos
+        } else {
+            cloned = base_pos.clone();
+            cloned.side_to_move_set(color);
+            &cloned
+        };
         let piece = Piece::new(kind.to_core(), color);
         let checker = LiteLegalityChecker;
-        checker
-            .all_legal_moves_partial(pos)
+        let mut out: Vec<ShogiSquare> = checker
+            .all_legal_moves_partial(eval_pos)
             .into_iter()
             .filter_map(|mv| match mv {
                 Move::Drop { piece: mp, to } if mp == piece => Some(ShogiSquare::from_core(to)),
                 _ => None,
             })
-            .collect()
+            .collect();
+
+        // Fallback when inspecting the non-active side while the active king is in check.
+        if out.is_empty() && base_pos.side_to_move() != color {
+            for file in 1..=9u8 {
+                if kind == ShogiPieceKind::Pawn {
+                    let has_friendly_pawn = (1..=9u8).any(|r| {
+                        base_pos
+                            .piece_at(ShogiSquare { file, rank: r }.to_core())
+                            .is_some_and(|p| p.to_parts() == (PieceKind::Pawn, color))
+                    });
+                    if has_friendly_pawn {
+                        continue;
+                    }
+                }
+                for rank in 1..=9u8 {
+                    let dead_rank = match (side, kind) {
+                        (PlayerSide::First, ShogiPieceKind::Pawn | ShogiPieceKind::Lance) => {
+                            rank == 1
+                        }
+                        (PlayerSide::First, ShogiPieceKind::Knight) => rank <= 2,
+                        (PlayerSide::Second, ShogiPieceKind::Pawn | ShogiPieceKind::Lance) => {
+                            rank == 9
+                        }
+                        (PlayerSide::Second, ShogiPieceKind::Knight) => rank >= 8,
+                        _ => false,
+                    };
+                    if dead_rank {
+                        continue;
+                    }
+                    let sq = ShogiSquare { file, rank };
+                    if base_pos.piece_at(sq.to_core()).is_none() {
+                        out.push(sq);
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// Applies a USI move (`"7g7f"`, `"8h2b+"`, `"P*5e"`) with full legality checking.
@@ -673,5 +809,32 @@ mod tests {
             promotion_status(from_4d, to_4c, ShogiPieceKind::Gold, PlayerSide::First),
             PromotionRule::Forbidden
         );
+    }
+
+    #[test]
+    fn possible_targets_and_drops_work_for_opponent_and_historical_ply() {
+        let game = ShogiMatchState::from_sfen_and_usi("startpos", "7g7f 3c3d 8h2b+ 3a2b B*5e")
+            .expect("valid opening");
+        // Now it's Gote's turn; inspect Sente's Bishop on 5e (opponent of side-to-move)
+        let b5e = ShogiSquare::new(5, 5).unwrap();
+        let targets = game.possible_targets_at(b5e, game.ply_count());
+        assert!(targets
+            .iter()
+            .any(|c| c.to == ShogiSquare::new(2, 2).unwrap() && c.is_capture)); // 2b capture
+        assert!(targets
+            .iter()
+            .any(|c| c.to == ShogiSquare::new(7, 3).unwrap() && c.is_capture)); // 7c pawn capture (blocks 8b)
+
+        // Also test inspecting Gote's Bishop in hand at current ply
+        let drops =
+            game.possible_drops_at(PlayerSide::Second, ShogiPieceKind::Bishop, game.ply_count());
+        assert!(drops.contains(&ShogiSquare::new(3, 6).unwrap()));
+        assert!(!drops.contains(&ShogiSquare::new(5, 5).unwrap())); // occupied
+
+        // Historical ply 0: inspect Gote pawn 3c
+        let p3c = ShogiSquare::new(3, 3).unwrap();
+        let hist = game.possible_targets_at(p3c, 0);
+        assert_eq!(hist.len(), 1);
+        assert_eq!(hist[0].to, ShogiSquare::new(3, 4).unwrap());
     }
 }

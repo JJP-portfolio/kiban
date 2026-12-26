@@ -3,7 +3,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 use chrono::Utc;
 use egui::{CornerRadius, Key, RichText, Stroke, Ui, Vec2};
-use kiban_chess::{ChessMatchState, ChessOutcome};
+use kiban_chess::{ChessMatchState, ChessOutcome, ChessSquare};
 use kiban_engine::{discover_local_engines, LocalEngineSession};
 use kiban_protocol::client::epoch_millis_now;
 use kiban_protocol::{
@@ -12,9 +12,10 @@ use kiban_protocol::{
 };
 use kiban_render::{
     apply_hyde_theme_to_egui, draw_chess_board, draw_shogi_board, icon_button, install_hyde_fonts,
-    ChessBoardInput, HydePalette, HydeThemeWatcher, ShogiBoardInput, SvgAssetCache, UiIcon,
+    AnnotationBrush, BoardAnnotations, ChessBoardInput, HydePalette, HydeThemeWatcher,
+    ShogiAnnotationAnchor, ShogiBoardInput, SvgAssetCache, UiIcon,
 };
-use kiban_shogi::{ShogiMatchState, ShogiOutcome};
+use kiban_shogi::{ShogiMatchState, ShogiOutcome, ShogiPieceKind, ShogiSquare};
 use kiban_storage::{CredentialStore, Database, SavedGameRecord, UiPreferences};
 use kiban_types::{
     AiChallengeRequest, ChessBoardSurface, ChessPieceStyle, ClockSnapshot, ColorChoice,
@@ -188,6 +189,40 @@ impl KibanApp {
                     captured_at_ms: epoch_millis_now(),
                     ..Default::default()
                 };
+                if launch.qa_demo_annotations {
+                    match &mut sess.board {
+                        BoardState::Chess { annotations, .. } => {
+                            let d5 = ChessSquare::new(3, 4).unwrap();
+                            let f7 = ChessSquare::new(5, 6).unwrap();
+                            let g5 = ChessSquare::new(6, 4).unwrap();
+                            let c4 = ChessSquare::new(2, 3).unwrap();
+                            let d1 = ChessSquare::new(3, 0).unwrap();
+                            let h5 = ChessSquare::new(7, 4).unwrap();
+                            let c6 = ChessSquare::new(2, 5).unwrap();
+                            annotations.toggle_square(d5, AnnotationBrush::Green);
+                            annotations.toggle_square(f7, AnnotationBrush::Red);
+                            annotations.toggle_arrow(g5, f7, AnnotationBrush::Red);
+                            annotations.toggle_arrow(c4, f7, AnnotationBrush::Amber);
+                            annotations.toggle_arrow(d1, h5, AnnotationBrush::Blue);
+                            annotations.inspected = Some(c6);
+                        }
+                        BoardState::Shogi { annotations, .. } => {
+                            let s5e = ShogiAnnotationAnchor::Board(ShogiSquare::new(5, 5).unwrap());
+                            let s2b = ShogiAnnotationAnchor::Board(ShogiSquare::new(2, 2).unwrap());
+                            let s7c = ShogiAnnotationAnchor::Board(ShogiSquare::new(7, 3).unwrap());
+                            let s3f = ShogiAnnotationAnchor::Board(ShogiSquare::new(3, 6).unwrap());
+                            let h_bishop = ShogiAnnotationAnchor::Hand(
+                                PlayerSide::Second,
+                                ShogiPieceKind::Bishop,
+                            );
+                            annotations.toggle_square(s5e, AnnotationBrush::Green);
+                            annotations.toggle_square(s2b, AnnotationBrush::Red);
+                            annotations.toggle_arrow(s5e, s7c, AnnotationBrush::Red);
+                            annotations.toggle_arrow(h_bishop, s3f, AnnotationBrush::Blue);
+                            annotations.inspected = Some(s2b);
+                        }
+                    }
+                }
             }
         }
 
@@ -876,8 +911,7 @@ impl KibanApp {
                             selected: None,
                             premove: None,
                             pending_promotion: None,
-                            arrows: Vec::new(),
-                            arrow_drag_start: None,
+                            annotations: BoardAnnotations::default(),
                         })
                 }
                 GameKind::Shogi => {
@@ -887,6 +921,7 @@ impl KibanApp {
                             match_state: m,
                             selected: None,
                             pending_promotion: None,
+                            annotations: BoardAnnotations::default(),
                         })
                 }
             };
@@ -1405,17 +1440,28 @@ impl KibanApp {
                                 selected,
                                 premove,
                                 pending_promotion,
+                                annotations,
                                 ..
                             } => {
+                                let had_ann = !annotations.is_empty();
+                                annotations.clear();
                                 pending_promotion.take().is_some()
                                     || selected.take().is_some()
                                     || premove.take().is_some()
+                                    || had_ann
                             }
                             BoardState::Shogi {
                                 selected,
                                 pending_promotion,
+                                annotations,
                                 ..
-                            } => pending_promotion.take().is_some() || selected.take().is_some(),
+                            } => {
+                                let had_ann = !annotations.is_empty();
+                                annotations.clear();
+                                pending_promotion.take().is_some()
+                                    || selected.take().is_some()
+                                    || had_ann
+                            }
                         };
                         !cleared
                             && (sess.status.is_finished()
@@ -1430,7 +1476,14 @@ impl KibanApp {
             }
             WindowStage::Puzzles => {
                 if ctx.input(|i| i.key_pressed(Key::Escape)) {
-                    self.stage = WindowStage::ModeSelect;
+                    let cleared = self.puzzles.board.as_mut().is_some_and(|b| {
+                        let had = b.has_annotations();
+                        b.clear_annotations();
+                        had
+                    });
+                    if !cleared {
+                        self.stage = WindowStage::ModeSelect;
+                    }
                 }
             }
         }
@@ -2908,8 +2961,7 @@ fn render_board_widget(
             selected,
             premove,
             pending_promotion,
-            arrows,
-            arrow_drag_start,
+            annotations,
         } => {
             draw_chess_board(
                 ui,
@@ -2926,8 +2978,7 @@ fn render_board_widget(
                     selected,
                     premove,
                     pending_promotion,
-                    arrows,
-                    arrow_drag_start,
+                    annotations,
                 },
             )
             .submitted_uci
@@ -2936,6 +2987,7 @@ fn render_board_widget(
             match_state,
             selected,
             pending_promotion,
+            annotations,
         } => {
             draw_shogi_board(
                 ui,
@@ -2950,6 +3002,7 @@ fn render_board_widget(
                     interactive,
                     selected,
                     pending_promotion,
+                    annotations,
                 },
             )
             .submitted_usi
@@ -3028,6 +3081,25 @@ fn draw_arena_controls(
         .clicked()
         {
             sess.view_ply = sess.board.ply_count();
+        }
+        let clear_col = if sess.board.has_annotations() {
+            p.warning
+        } else {
+            p.fg_muted
+        };
+        if icon_button(
+            ui,
+            UiIcon::ClearMarks,
+            None,
+            Vec2::new(34.0, 32.0),
+            clear_col,
+        )
+        .on_hover_text(
+            "Limpiar casillas y flechas (Esc)\nClic der: casilla / flecha · Shift: rojo · Alt: azul",
+        )
+        .clicked()
+        {
+            sess.board.clear_annotations();
         }
     });
 
@@ -3175,13 +3247,13 @@ fn new_board_state(game: GameKind) -> BoardState {
             selected: None,
             premove: None,
             pending_promotion: None,
-            arrows: Vec::new(),
-            arrow_drag_start: None,
+            annotations: BoardAnnotations::default(),
         },
         GameKind::Shogi => BoardState::Shogi {
             match_state: ShogiMatchState::new_startpos(),
             selected: None,
             pending_promotion: None,
+            annotations: BoardAnnotations::default(),
         },
     }
 }
@@ -3227,6 +3299,7 @@ fn rebuild_board_from_stream(board: &mut BoardState, initial_pos: &str, moves_st
             match_state,
             selected,
             pending_promotion,
+            ..
         } => {
             if let Ok(rebuilt) = ShogiMatchState::from_sfen_and_usi(initial_pos, moves_str) {
                 *match_state = rebuilt;
