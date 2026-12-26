@@ -174,6 +174,196 @@ impl ShogiPieceStyle {
     ];
 }
 
+/// Theme preference synchronized with HyDE / Wallbash or built-in curated palettes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum ThemePreference {
+    #[default]
+    AutoHyde,
+    GruvboxRetro,
+    CatppuccinMocha,
+    TokyoNight,
+    RosePine,
+    NordicBlue,
+}
+
+impl ThemePreference {
+    pub const ALL: [ThemePreference; 6] = [
+        ThemePreference::AutoHyde,
+        ThemePreference::GruvboxRetro,
+        ThemePreference::CatppuccinMocha,
+        ThemePreference::TokyoNight,
+        ThemePreference::RosePine,
+        ThemePreference::NordicBlue,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ThemePreference::AutoHyde => "HyDE (Auto)",
+            ThemePreference::GruvboxRetro => "Gruvbox Retro",
+            ThemePreference::CatppuccinMocha => "Catppuccin Mocha",
+            ThemePreference::TokyoNight => "Tokyo Night",
+            ThemePreference::RosePine => "Rosé Pine",
+            ThemePreference::NordicBlue => "Nordic Blue",
+        }
+    }
+
+    pub fn from_cli_str(s: &str) -> Option<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "auto" | "hyde" | "auto-hyde" => Some(Self::AutoHyde),
+            "gruvbox" | "gruvbox-retro" => Some(Self::GruvboxRetro),
+            "catppuccin" | "catppuccin-mocha" | "mocha" => Some(Self::CatppuccinMocha),
+            "tokyonight" | "tokyo-night" | "tokyo" => Some(Self::TokyoNight),
+            "rosepine" | "rose-pine" | "rose" => Some(Self::RosePine),
+            "nordic" | "nordic-blue" | "nord" => Some(Self::NordicBlue),
+            _ => None,
+        }
+    }
+}
+
+/// Preferred side for seeks and AI challenges.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum ColorChoice {
+    #[default]
+    Random,
+    First,
+    Second,
+}
+
+impl ColorChoice {
+    pub const ALL: [ColorChoice; 3] =
+        [ColorChoice::Random, ColorChoice::First, ColorChoice::Second];
+
+    pub fn label(self, game: GameKind) -> &'static str {
+        match (game, self) {
+            (_, ColorChoice::Random) => "Aleatorio",
+            (GameKind::Chess, ColorChoice::First) => "Blancas",
+            (GameKind::Chess, ColorChoice::Second) => "Negras",
+            (GameKind::Shogi, ColorChoice::First) => "Sente ☗",
+            (GameKind::Shogi, ColorChoice::Second) => "Gote ☖",
+        }
+    }
+
+    /// Returns the exact API string expected by Lichess (`white`/`black`) and Lishogi (`sente`/`gote`).
+    pub fn api_color_str(self, server: ServerKind) -> &'static str {
+        match (server, self) {
+            (_, ColorChoice::Random) => "random",
+            (ServerKind::Lichess, ColorChoice::First) => "white",
+            (ServerKind::Lichess, ColorChoice::Second) => "black",
+            (ServerKind::Lishogi, ColorChoice::First) => "sente",
+            (ServerKind::Lishogi, ColorChoice::Second) => "gote",
+        }
+    }
+}
+
+/// One-click matchmaking preset guaranteed to satisfy Board API clock rules (Casual & Rated).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuickPoolPreset {
+    pub clock_label: &'static str,
+    pub subtitle: &'static str,
+    pub time_minutes: u32,
+    pub increment_secs: u32,
+    pub byoyomi_secs: u32,
+}
+
+impl QuickPoolPreset {
+    pub const CHESS_POOLS: [QuickPoolPreset; 6] = [
+        QuickPoolPreset {
+            clock_label: "10 + 0",
+            subtitle: "Rápida",
+            time_minutes: 10,
+            increment_secs: 0,
+            byoyomi_secs: 0,
+        },
+        QuickPoolPreset {
+            clock_label: "10 + 5",
+            subtitle: "Rápida",
+            time_minutes: 10,
+            increment_secs: 5,
+            byoyomi_secs: 0,
+        },
+        QuickPoolPreset {
+            clock_label: "15 + 10",
+            subtitle: "Rápida",
+            time_minutes: 15,
+            increment_secs: 10,
+            byoyomi_secs: 0,
+        },
+        QuickPoolPreset {
+            clock_label: "20 + 0",
+            subtitle: "Clásica",
+            time_minutes: 20,
+            increment_secs: 0,
+            byoyomi_secs: 0,
+        },
+        QuickPoolPreset {
+            clock_label: "30 + 0",
+            subtitle: "Clásica",
+            time_minutes: 30,
+            increment_secs: 0,
+            byoyomi_secs: 0,
+        },
+        QuickPoolPreset {
+            clock_label: "30 + 20",
+            subtitle: "Clásica",
+            time_minutes: 30,
+            increment_secs: 20,
+            byoyomi_secs: 0,
+        },
+    ];
+
+    pub const SHOGI_POOLS: [QuickPoolPreset; 6] = [
+        QuickPoolPreset {
+            clock_label: "5 + 0 · 30s",
+            subtitle: "Byoyomi Rápida",
+            time_minutes: 5,
+            increment_secs: 0,
+            byoyomi_secs: 30,
+        },
+        QuickPoolPreset {
+            clock_label: "10 + 0 · 30s",
+            subtitle: "Byoyomi",
+            time_minutes: 10,
+            increment_secs: 0,
+            byoyomi_secs: 30,
+        },
+        QuickPoolPreset {
+            clock_label: "10 + 0 · 60s",
+            subtitle: "Byoyomi Estándar",
+            time_minutes: 10,
+            increment_secs: 0,
+            byoyomi_secs: 60,
+        },
+        QuickPoolPreset {
+            clock_label: "15 + 0 · 30s",
+            subtitle: "Byoyomi Clásica",
+            time_minutes: 15,
+            increment_secs: 0,
+            byoyomi_secs: 30,
+        },
+        QuickPoolPreset {
+            clock_label: "15 + 10",
+            subtitle: "Fischer",
+            time_minutes: 15,
+            increment_secs: 10,
+            byoyomi_secs: 0,
+        },
+        QuickPoolPreset {
+            clock_label: "30 + 0 · 60s",
+            subtitle: "Torneo",
+            time_minutes: 30,
+            increment_secs: 0,
+            byoyomi_secs: 60,
+        },
+    ];
+
+    pub fn pools_for(game: GameKind) -> &'static [QuickPoolPreset; 6] {
+        match game {
+            GameKind::Chess => &Self::CHESS_POOLS,
+            GameKind::Shogi => &Self::SHOGI_POOLS,
+        }
+    }
+}
+
 /// Static clock configuration for a game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct ClockConfig {
@@ -445,5 +635,59 @@ mod tests {
         assert_eq!(rem2, 27_000);
         assert!(in_byo2);
         assert_eq!(ClockSnapshot::format_time(rem2, in_byo2), "BYO 27s");
+    }
+
+    #[test]
+    fn all_quick_pools_satisfy_board_api_casual_and_rated() {
+        for (game, server) in [
+            (GameKind::Chess, ServerKind::Lichess),
+            (GameKind::Shogi, ServerKind::Lishogi),
+        ] {
+            for pool in QuickPoolPreset::pools_for(game) {
+                for rated in [false, true] {
+                    assert!(
+                        server
+                            .is_seek_clock_allowed(
+                                pool.time_minutes * 60,
+                                pool.increment_secs,
+                                pool.byoyomi_secs,
+                                rated
+                            )
+                            .is_ok(),
+                        "pool '{}' failed for {:?} rated={rated}",
+                        pool.clock_label,
+                        server
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn color_choice_maps_correctly_per_server() {
+        assert_eq!(
+            ColorChoice::Random.api_color_str(ServerKind::Lichess),
+            "random"
+        );
+        assert_eq!(
+            ColorChoice::First.api_color_str(ServerKind::Lichess),
+            "white"
+        );
+        assert_eq!(
+            ColorChoice::Second.api_color_str(ServerKind::Lichess),
+            "black"
+        );
+        assert_eq!(
+            ColorChoice::Random.api_color_str(ServerKind::Lishogi),
+            "random"
+        );
+        assert_eq!(
+            ColorChoice::First.api_color_str(ServerKind::Lishogi),
+            "sente"
+        );
+        assert_eq!(
+            ColorChoice::Second.api_color_str(ServerKind::Lishogi),
+            "gote"
+        );
     }
 }

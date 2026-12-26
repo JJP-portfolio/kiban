@@ -21,7 +21,6 @@ kiban-storage.workspace = true
 kiban-render.workspace = true
 eframe.workspace = true
 egui.workspace = true
-egui_tiles.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 rodio.workspace = true

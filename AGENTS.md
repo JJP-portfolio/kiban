@@ -1,6 +1,6 @@
 # AGENTS.md — Kiban (`棋盤`)
 
-Native 100% Rust desktop client (**egui/eframe + egui_tiles**) for playing **Lichess** (Chess) and **Lishogi** (Shogi) simultaneously in one window, plus Live TV, Puzzles, and local **UCI/USI** engines.
+Native 100% Rust desktop client (**egui/eframe**) with **Single-Window Stage Machine** (`ModeSelect -> Matchmaking -> Arena`) and live **HyDE v26+ / Wallbash** theming for **Lichess** (Chess) and **Lishogi** (Shogi), plus Live TV, Puzzles, and local **UCI/USI** engines. Use `--chess`, `--shogi`, or `Ctrl+N` to tile sibling windows natively in Hyprland.
 
 ## Quickstart Commands
 - Cold-start check: `./scripts/init.sh`
@@ -32,6 +32,7 @@ Load only the reference needed for your current task:
   - Lichess/Lishogi Board API, OAuth2 PKCE, NDJSON -> [skills/lichess-lishogi-protocol/SKILL.md](./skills/lichess-lishogi-protocol/SKILL.md)
   - Shogi rules, SFEN, USI, Nifu, Uchifuzume, Byoyomi -> [skills/shogi-usi-sfen/SKILL.md](./skills/shogi-usi-sfen/SKILL.md)
   - Headless snapshots, `xtask`, `agent-workspace-linux` QA -> [skills/kiban-gui-harness/SKILL.md](./skills/kiban-gui-harness/SKILL.md)
+  - HyDE UI/UX anti-slop doctrine, theme sync, WCAG audit -> [skills/hyde-ui-ux-design/SKILL.md](./skills/hyde-ui-ux-design/SKILL.md)
 
 ## Definition of Done
 - `cargo xtask verify` exits `0` (`fmt --check`, `clippy -D warnings`, `check-arch`, `cargo test --workspace`, `snapshot`).

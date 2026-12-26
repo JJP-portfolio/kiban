@@ -113,7 +113,9 @@ fn check_arch() -> Result<()> {
 }
 
 fn run_snapshots() -> Result<()> {
-    println!("=== [xtask snapshot] Rendering 4 headless PNG scenes (zero display server) ===");
+    println!(
+        "=== [xtask snapshot] Rendering 5 headless HyDE UI PNG scenes (zero display server) ==="
+    );
     let out_dir = Path::new("target/harness-snapshots");
     let paths =
         kiban_render::headless::generate_all_snapshots(out_dir).map_err(|e| anyhow::anyhow!(e))?;

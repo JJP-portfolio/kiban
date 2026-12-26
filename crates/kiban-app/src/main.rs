@@ -1,6 +1,40 @@
 mod app;
 mod audio;
 mod state;
+mod ui_components;
+
+use kiban_types::{GameKind, ThemePreference};
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct LaunchOptions {
+    pub initial_game: Option<GameKind>,
+    pub theme_override: Option<ThemePreference>,
+}
+
+fn parse_launch_options() -> LaunchOptions {
+    let mut opts = LaunchOptions::default();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--chess" | "chess" => opts.initial_game = Some(GameKind::Chess),
+            "--shogi" | "shogi" => opts.initial_game = Some(GameKind::Shogi),
+            "--theme" => {
+                if let Some(val) = args.get(i + 1) {
+                    opts.theme_override = ThemePreference::from_cli_str(val);
+                    i += 1;
+                }
+            }
+            other => {
+                if let Some(val) = other.strip_prefix("--theme=") {
+                    opts.theme_override = ThemePreference::from_cli_str(val);
+                }
+            }
+        }
+        i += 1;
+    }
+    opts
+}
 
 fn main() -> eframe::Result<()> {
     tracing_subscriber::fmt()
@@ -10,17 +44,25 @@ fn main() -> eframe::Result<()> {
         )
         .init();
 
+    let launch = parse_launch_options();
+    let (app_id, title) = match launch.initial_game {
+        Some(GameKind::Chess) => ("kiban-chess", "Kiban · Ajedrez"),
+        Some(GameKind::Shogi) => ("kiban-shogi", "Kiban · Shogi"),
+        None => ("kiban", "Kiban 棋盤 — Ajedrez & Shogi"),
+    };
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Kiban (棋盤) — Lichess & Lishogi")
-            .with_inner_size([1440.0, 900.0])
-            .with_min_inner_size([960.0, 640.0]),
+            .with_app_id(app_id)
+            .with_title(title)
+            .with_inner_size([1180.0, 720.0])
+            .with_min_inner_size([620.0, 520.0]),
         ..Default::default()
     };
 
     eframe::run_native(
-        "Kiban",
+        app_id,
         options,
-        Box::new(|cc| Ok(Box::new(app::KibanApp::new(cc)))),
+        Box::new(move |cc| Ok(Box::new(app::KibanApp::new(cc, launch)))),
     )
 }

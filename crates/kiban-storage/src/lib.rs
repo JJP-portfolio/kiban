@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use directories::ProjectDirs;
 use kiban_types::{
     ChessPieceStyle, EngineProfile, EngineProtocol, GameKind, PuzzleRecord, ServerKind,
-    ShogiPieceStyle,
+    ShogiPieceStyle, ThemePreference,
 };
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -137,6 +137,10 @@ pub struct UiPreferences {
     pub shogi_style: ShogiPieceStyle,
     pub show_shogi_move_guide: bool,
     pub muted: bool,
+    #[serde(default)]
+    pub theme: ThemePreference,
+    #[serde(default)]
+    pub default_game: Option<GameKind>,
 }
 
 impl Default for UiPreferences {
@@ -146,6 +150,8 @@ impl Default for UiPreferences {
             shogi_style: ShogiPieceStyle::TwoKanji,
             show_shogi_move_guide: true,
             muted: false,
+            theme: ThemePreference::AutoHyde,
+            default_game: None,
         }
     }
 }

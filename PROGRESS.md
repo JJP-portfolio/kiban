@@ -1,22 +1,32 @@
 # PROGRESS.md — Kiban (`棋盤`)
 
 ## Current Session State
-- **Date**: 2026-12-25
-- **Phase**: Complete & Published
+- **Date**: 2026-12-26
+- **Phase**: v0.2 Complete — Single-Window Stage Machine & Live HyDE Theme Integration
 - **Completed & Verified**:
   - 11 shallow forks created under `JJP-portfolio` and verified in `forks/` (411 MB total, gitignored).
   - Official Chess (`cburnett`, `merida`) & Shogi (`2kanji`, `1kanji`, `international`) SVGs + `.ogg` sounds extracted and verified in `assets/`.
   - 574 Lichess OpenAPI spec files, extracted Lishogi routes/schemas, and 5 CJK-capable offline PDFs verified in `docs/references/`.
-  - Complete Harness Engineering 2026 scaffold (`AGENTS.md`, `CLAUDE.md`, `ARCHITECTURE.md`, `docs/adr/ADR-001..004`, `docs/harness/`, `skills/`, `xtask`).
-  - All 9 workspace crates aligned to a single `egui v0.38.1` copy and passing `cargo xtask verify`:
+  - Harness Engineering 2026 scaffold + **UI/UX Design Skill** (`skills/hyde-ui-ux-design/SKILL.md`), `ADR-005`, `docs/harness/HYDE_INTEGRATION.md`.
+  - **v0.2 Single-Window UX Redesign** (removed `egui_tiles` nesting inside Hyprland):
+    - `WindowStage`: `ModeSelect -> Matchmaking -> Arena | Puzzles` inside a single calm window.
+    - 3×2 pre-validated Quick Pairing grid (`QuickPoolPreset`, all 12 presets verified for both Casual & Rated on Lichess/Lishogi).
+    - `ColorChoice` exact server mapping (`white`/`black` for Lichess, `sente`/`gote` for Lishogi).
+    - Live matchmaking radar animation, 1-click pending intent after OAuth/PAT login, 2-click resign confirmation, 2-column clickable move table, keyboard shortcuts (`1..6`, `Tab`, `Esc`, `F`, `←/→`, `Ctrl+N`).
+    - CLI flags `--chess`, `--shogi`, `--theme <auto|gruvbox|catppuccin|tokyonight|rosepine|nordic>` for native Hyprland tiling.
+    - Drag-and-Drop piece movement added alongside Click-to-Move on both Chess (8×8) and Shogi (9×9 + Komadai drops).
+  - **Live HyDE v26+ / Wallbash Theme Engine** (`kiban-render::theme`):
+    - Read-only parser for `~/.config/hypr/themes/{wallbash.conf,theme.conf}`, `rofi/theme.rasi`, `kitty/theme.conf`, `waybar/theme.css`, and `~/.cache/hyde/wall.dcol`.
+    - `HydeThemeWatcher` hot-reloads live when HyDE themes change (`1.5s` mtime poll).
+    - Built-in fallbacks: `Gruvbox Retro`, `Catppuccin Mocha`, `Tokyo Night`, `Rosé Pine`, `Nordic Blue`.
+    - WCAG AA contrast ratios enforced mechanically and verified by unit tests.
+    - Native font stack: `Cantarell` + `JetBrainsMono Nerd Font` + `Noto Sans CJK JP`.
+  - **Desktop Integration**: 3 SVG icons + 3 `.desktop` launchers (`kiban`, `kiban-chess`, `kiban-shogi`) via `scripts/install-desktop.sh`.
+  - **Harness Gate (`cargo xtask verify`)**: EXIT `0`
     - `cargo fmt --all -- --check`: PASS
     - `cargo clippy --workspace --all-targets -- -D warnings`: PASS (0 warnings)
     - `cargo xtask check-arch`: PASS (9/9 crates obey DAG)
-    - `cargo test --workspace`: 23/23 PASS (caught and fixed `shogi_usi_parser` `"sfen "` prefix bug!)
-    - `cargo xtask snapshot`: 4/4 valid PNGs rendered 100% offscreen in `target/harness-snapshots/`
-  - `cargo build --release -p kiban-app`: PASS (`target/release/kiban`, 39 MB)
-  - Published clean repo (without `forks/`, `target/`, or secrets) to `https://github.com/JJP-portfolio/kiban`.
-- **Next Steps (Optional Future Enhancements)**:
-  - Interactive drag-and-drop piece movement alongside click-to-move.
-  - Persistent `egui_tiles` layout serialization into SQLite `preferences`.
-  - Live engine evaluation bar widget inside board panes.
+    - `cargo test --workspace`: **27/27 PASS** (including WCAG contrast, HyDE token parsers, 12 quick pools, and Lishogi `sente`/`gote` API colors)
+    - `cargo xtask snapshot`: **5/5 `1280x800` HyDE UI PNG scenes** generated offscreen and visually audited.
+- **Visual Audit Note**:
+  - Clock cards in `ui_components.rs` use `Color32::WHITE` on `p.danger` when low-time; for lighter pastel danger accents (e.g., Catppuccin Mocha `#F38BA8`), dynamic light/dark foreground selection via `relative_luminance` will further sharpen low-time contrast.

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <rect x="6" y="6" width="116" height="116" rx="18" fill="#282828" stroke="#90CEAA" stroke-width="5"/>
+  <!-- Left Chess square pattern -->
+  <rect x="20" y="24" width="22" height="22" rx="3" fill="#E8D2AD"/>
+  <rect x="42" y="24" width="22" height="22" rx="3" fill="#A67A53"/>
+  <rect x="20" y="46" width="22" height="22" rx="3" fill="#A67A53"/>
+  <rect x="42" y="46" width="22" height="22" rx="3" fill="#E8D2AD"/>
+  <rect x="20" y="68" width="22" height="22" rx="3" fill="#E8D2AD"/>
+  <rect x="42" y="68" width="22" height="22" rx="3" fill="#A67A53"/>
+  <text x="42" y="72" text-anchor="middle" font-size="40" fill="#1D2021" font-family="DejaVu Sans, sans-serif">♞</text>
+  <!-- Right Shogi pentagonal koma -->
+  <polygon points="90,22 108,34 113,98 67,98 72,34" fill="#DFBA7B" stroke="#5E3E22" stroke-width="4" stroke-linejoin="round"/>
+  <text x="90" y="78" text-anchor="middle" font-size="36" font-weight="bold" fill="#1D2021" font-family="Noto Sans CJK JP, sans-serif">玉</text>
+  <!-- Bottom olive accent bar -->
+  <rect x="24" y="106" width="80" height="6" rx="3" fill="#668F31"/>
+</svg>

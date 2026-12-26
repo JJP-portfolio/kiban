@@ -3,20 +3,55 @@ use kiban_protocol::{AccountStreamEvent, NormalizedGameStreamEvent, OngoingGame,
 use kiban_render::ShogiSelection;
 use kiban_shogi::{ShogiMatchState, ShogiSquare};
 use kiban_types::{
-    ChallengeSummary, ChatMessage, ClockSnapshot, EngineProfile, GameKind, GameStatus, PlayerInfo,
-    PlayerSide, PuzzleRecord, ServerKind,
+    AiChallengeRequest, ChallengeSummary, ChatMessage, ClockSnapshot, ColorChoice, EngineProfile,
+    GameKind, GameStatus, PlayerInfo, PlayerSide, PuzzleRecord, SeekRequest, ServerKind,
 };
 use tokio_util::sync::CancellationToken;
 
-/// Unique tab/pane identifier inside `egui_tiles::Tree`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum KibanPane {
-    Lobby,
-    Game(u64),
+/// Single-window UI stage machine (`ModeSelect -> Matchmaking -> Arena | Puzzles`).
+#[derive(Debug, Clone)]
+pub enum WindowStage {
+    ModeSelect,
+    Matchmaking {
+        server: ServerKind,
+        preset_label: String,
+        subtitle: String,
+        started_at_ms: u64,
+    },
+    Arena,
     Puzzles,
 }
 
-/// Origin/mode of an open board tab.
+/// Deferred online action automatically executed once authentication succeeds.
+#[derive(Debug, Clone)]
+pub enum PendingOnlineIntent {
+    QuickSeek {
+        req: SeekRequest,
+        preset_label: String,
+        subtitle: String,
+    },
+    ServerAi(AiChallengeRequest),
+}
+
+/// Recipe used to launch the latest match so players can re-queue in 1 click.
+#[derive(Debug, Clone)]
+pub enum LastModeRecipe {
+    QuickSeek {
+        req: SeekRequest,
+        preset_label: String,
+        subtitle: String,
+    },
+    ServerAi(AiChallengeRequest),
+    LocalEngine {
+        game: GameKind,
+        engine: EngineProfile,
+    },
+    LocalHotseat {
+        game: GameKind,
+    },
+}
+
+/// Origin/mode of the active board session.
 #[derive(Debug, Clone)]
 pub enum SessionOrigin {
     LocalHotseat,
@@ -35,7 +70,7 @@ pub enum SessionOrigin {
     },
 }
 
-/// Board variant state for a single dockable game pane.
+/// Board variant state for the active session.
 pub enum BoardState {
     Chess {
         match_state: ChessMatchState,
@@ -88,7 +123,7 @@ impl BoardState {
     }
 }
 
-/// Complete state of one open board pane (Chess or Shogi).
+/// Complete state of the active game displayed in `WindowStage::Arena`.
 pub struct GameSession {
     pub id: u64,
     pub title: String,
@@ -108,6 +143,8 @@ pub struct GameSession {
     pub status_banner: String,
     pub engine_eval: Option<String>,
     pub engine_busy: bool,
+    pub confirm_resign: bool,
+    pub confirm_leave_online: bool,
     pub stream_cancel: Option<CancellationToken>,
 }
 
@@ -137,10 +174,9 @@ pub struct ServerAccountState {
     pub seek_inc_sec: u32,
     pub seek_byo_sec: u32,
     pub seek_rated: bool,
+    pub seek_color: ColorChoice,
     pub ai_level: u8,
-    pub ai_time_min: u32,
-    pub ai_inc_sec: u32,
-    pub ai_byo_sec: u32,
+    pub ai_time_idx: usize,
 }
 
 impl ServerAccountState {
@@ -151,21 +187,19 @@ impl ServerAccountState {
                 seek_inc_sec: 0,
                 seek_byo_sec: 0,
                 seek_rated: false,
+                seek_color: ColorChoice::Random,
                 ai_level: 3,
-                ai_time_min: 10,
-                ai_inc_sec: 0,
-                ai_byo_sec: 0,
+                ai_time_idx: 2,
                 ..Default::default()
             },
             ServerKind::Lishogi => Self {
-                seek_time_min: 15,
+                seek_time_min: 10,
                 seek_inc_sec: 0,
                 seek_byo_sec: 30,
                 seek_rated: false,
+                seek_color: ColorChoice::Random,
                 ai_level: 3,
-                ai_time_min: 10,
-                ai_inc_sec: 0,
-                ai_byo_sec: 30,
+                ai_time_idx: 2,
                 ..Default::default()
             },
         }
@@ -219,7 +253,7 @@ pub enum AppEvent {
     },
 }
 
-/// State of the interactive Puzzles pane.
+/// State of the interactive Puzzles view.
 pub struct PuzzleState {
     pub list: Vec<PuzzleRecord>,
     pub active_idx: usize,
