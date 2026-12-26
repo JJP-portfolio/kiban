@@ -9,6 +9,8 @@ workspace = true
 
 [dependencies]
 kiban-types.workspace = true
+kiban-chess.workspace = true
+kiban-shogi.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 futures-util.workspace = true

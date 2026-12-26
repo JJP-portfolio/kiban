@@ -122,21 +122,78 @@ impl PlayerSide {
 pub enum ChessPieceStyle {
     #[default]
     Cburnett,
+    Staunty,
+    Maestro,
     Merida,
+    Horsey,
 }
 
 impl ChessPieceStyle {
+    pub const ALL: [ChessPieceStyle; 5] = [
+        ChessPieceStyle::Cburnett,
+        ChessPieceStyle::Staunty,
+        ChessPieceStyle::Maestro,
+        ChessPieceStyle::Merida,
+        ChessPieceStyle::Horsey,
+    ];
+
     pub fn dir_name(self) -> &'static str {
         match self {
             ChessPieceStyle::Cburnett => "cburnett",
+            ChessPieceStyle::Staunty => "staunty",
+            ChessPieceStyle::Maestro => "maestro",
             ChessPieceStyle::Merida => "merida",
+            ChessPieceStyle::Horsey => "horsey",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             ChessPieceStyle::Cburnett => "CBurnett",
+            ChessPieceStyle::Staunty => "Staunty",
+            ChessPieceStyle::Maestro => "Maestro",
             ChessPieceStyle::Merida => "Merida",
+            ChessPieceStyle::Horsey => "Horsey",
+        }
+    }
+}
+
+/// Surface texture/theme selection for Chess boards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum ChessBoardSurface {
+    #[default]
+    MapleWood,
+    DarkWalnut,
+    LichessBrown,
+    HydeOlive,
+    HydeFlat,
+}
+
+impl ChessBoardSurface {
+    pub const ALL: [ChessBoardSurface; 5] = [
+        ChessBoardSurface::MapleWood,
+        ChessBoardSurface::DarkWalnut,
+        ChessBoardSurface::LichessBrown,
+        ChessBoardSurface::HydeOlive,
+        ChessBoardSurface::HydeFlat,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ChessBoardSurface::MapleWood => "Madera Arce",
+            ChessBoardSurface::DarkWalnut => "Nogal Oscuro",
+            ChessBoardSurface::LichessBrown => "Clásico Lichess",
+            ChessBoardSurface::HydeOlive => "Oliva HyDE",
+            ChessBoardSurface::HydeFlat => "Plano HyDE",
+        }
+    }
+
+    pub fn texture_name(self) -> Option<&'static str> {
+        match self {
+            ChessBoardSurface::MapleWood => Some("chess_maple"),
+            ChessBoardSurface::DarkWalnut => Some("chess_wood"),
+            ChessBoardSurface::HydeOlive => Some("chess_olive"),
+            ChessBoardSurface::LichessBrown | ChessBoardSurface::HydeFlat => None,
         }
     }
 }
@@ -145,15 +202,18 @@ impl ChessPieceStyle {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum ShogiPieceStyle {
     #[default]
-    TwoKanji,
+    #[serde(alias = "TwoKanji")]
+    TwoKanjiWood,
     OneKanji,
+    TwoKanjiClean,
     International,
 }
 
 impl ShogiPieceStyle {
     pub fn dir_name(self) -> &'static str {
         match self {
-            ShogiPieceStyle::TwoKanji => "2kanji",
+            ShogiPieceStyle::TwoKanjiWood => "2kanji_wood",
+            ShogiPieceStyle::TwoKanjiClean => "2kanji",
             ShogiPieceStyle::OneKanji => "1kanji",
             ShogiPieceStyle::International => "international",
         }
@@ -161,15 +221,17 @@ impl ShogiPieceStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            ShogiPieceStyle::TwoKanji => "2-Kanji",
+            ShogiPieceStyle::TwoKanjiWood => "2-Kanji Madera",
             ShogiPieceStyle::OneKanji => "1-Kanji",
+            ShogiPieceStyle::TwoKanjiClean => "2-Kanji Claro",
             ShogiPieceStyle::International => "Internacional",
         }
     }
 
-    pub const ALL: [ShogiPieceStyle; 3] = [
-        ShogiPieceStyle::TwoKanji,
+    pub const ALL: [ShogiPieceStyle; 4] = [
+        ShogiPieceStyle::TwoKanjiWood,
         ShogiPieceStyle::OneKanji,
+        ShogiPieceStyle::TwoKanjiClean,
         ShogiPieceStyle::International,
     ];
 }
@@ -535,7 +597,7 @@ pub struct AiChallengeRequest {
 }
 
 /// Sound cue emitted by game events.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SoundCue {
     ChessMove,
     ChessCapture,

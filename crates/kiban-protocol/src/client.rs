@@ -2,6 +2,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::StreamExt;
+use kiban_chess::{ChessMatchState, ChessSquare};
+use kiban_shogi::ShogiMatchState;
 use kiban_types::{AiChallengeRequest, PlayerInfo, PuzzleRecord, SeekRequest, ServerKind};
 use reqwest::{Client, RequestBuilder, StatusCode};
 use serde::{Deserialize, Serialize};
@@ -412,47 +414,7 @@ impl KibanHttpClient {
             .json()
             .await
             .map_err(|e| ProtocolError::Parse(e.to_string()))?;
-        let id = v
-            .get("puzzle")
-            .and_then(|p| p.get("id"))
-            .and_then(Value::as_str)
-            .unwrap_or("daily")
-            .to_owned();
-        let rating = v
-            .get("puzzle")
-            .and_then(|p| p.get("rating"))
-            .and_then(Value::as_u64)
-            .map(|r| r as u32);
-        let solution_moves = v
-            .get("puzzle")
-            .and_then(|p| p.get("solution"))
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(Value::as_str)
-                    .map(ToOwned::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
-        let initial_pos = v
-            .get("game")
-            .and_then(|g| {
-                g.get("sfen")
-                    .or_else(|| g.get("pgn"))
-                    .or_else(|| g.get("fen"))
-            })
-            .and_then(Value::as_str)
-            .unwrap_or("startpos")
-            .to_owned();
-        Ok(PuzzleRecord {
-            id,
-            game: server.game_kind(),
-            title: format!("Puzzle Diario {}", server.display_name()),
-            initial_pos,
-            solution_moves,
-            rating,
-            source: server.display_name().to_owned(),
-        })
+        parse_daily_puzzle_json(server, &v)
     }
 
     pub async fn stream_account_events<F>(
@@ -558,6 +520,105 @@ where
     }
 }
 
+/// Parses Lichess (`game.pgn` -> exact FEN) and Lishogi (`puzzle.initialSfen` + `initialUsi`) daily puzzles.
+pub fn parse_daily_puzzle_json(
+    server: ServerKind,
+    v: &Value,
+) -> Result<PuzzleRecord, ProtocolError> {
+    let puz = v.get("puzzle").unwrap_or(&Value::Null);
+    let game = v.get("game").unwrap_or(&Value::Null);
+
+    let id = puz
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("daily")
+        .to_owned();
+    let rating = puz.get("rating").and_then(Value::as_u64).map(|r| r as u32);
+    let solution_moves: Vec<String> = puz
+        .get("solution")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(ToOwned::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let initial_pos = match server {
+        ServerKind::Lichess => {
+            if let Some(fen) = game.get("fen").and_then(Value::as_str) {
+                fen.to_owned()
+            } else if let Some(pgn) = game.get("pgn").and_then(Value::as_str) {
+                let first_sol = solution_moves.first().map(String::as_str);
+                let init_ply = puz
+                    .get("initialPly")
+                    .and_then(Value::as_u64)
+                    .map(|p| p as usize + 1);
+                let try_ply = init_ply.and_then(|limit| {
+                    ChessMatchState::from_san_sequence_up_to_ply("startpos", pgn, Some(limit)).ok()
+                });
+                let chosen = match (try_ply, first_sol) {
+                    (Some(st), Some(mv)) if is_uci_legal_in_chess(&st, mv) => st,
+                    _ => ChessMatchState::from_san_sequence("startpos", pgn)
+                        .map_err(|e| ProtocolError::Parse(format!("Lichess puzzle PGN: {e}")))?,
+                };
+                chosen.current_fen()
+            } else {
+                return Err(ProtocolError::Parse(
+                    "Lichess daily puzzle missing game.fen and game.pgn".into(),
+                ));
+            }
+        }
+        ServerKind::Lishogi => {
+            let raw_sfen = puz
+                .get("initialSfen")
+                .or_else(|| game.get("sfen"))
+                .or_else(|| v.get("sfen"))
+                .and_then(Value::as_str)
+                .ok_or_else(|| {
+                    ProtocolError::Parse("Lishogi daily puzzle missing initialSfen".into())
+                })?;
+            let mut st = ShogiMatchState::from_sfen(raw_sfen)
+                .map_err(|e| ProtocolError::Parse(format!("Lishogi puzzle SFEN: {e}")))?;
+            if let Some(init_usi) = puz.get("initialUsi").and_then(Value::as_str) {
+                if !init_usi.trim().is_empty() {
+                    let _ = st.apply_usi(init_usi);
+                }
+            }
+            st.current_sfen()
+        }
+    };
+
+    Ok(PuzzleRecord {
+        id,
+        game: server.game_kind(),
+        title: format!("Puzzle Diario {}", server.display_name()),
+        initial_pos,
+        solution_moves,
+        rating,
+        source: server.display_name().to_owned(),
+    })
+}
+
+fn is_uci_legal_in_chess(st: &ChessMatchState, uci: &str) -> bool {
+    let bytes = uci.as_bytes();
+    if bytes.len() < 4 {
+        return false;
+    }
+    let Some(from) = ChessSquare::new(bytes[0].wrapping_sub(b'a'), bytes[1].wrapping_sub(b'1'))
+    else {
+        return false;
+    };
+    let Some(to) = ChessSquare::new(bytes[2].wrapping_sub(b'a'), bytes[3].wrapping_sub(b'1'))
+    else {
+        return false;
+    };
+    let mut copy = st.clone();
+    let _ = (from, to);
+    copy.apply_uci(uci).is_ok()
+}
+
 pub fn epoch_millis_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -583,5 +644,51 @@ mod tests {
             .ensure_not_rate_limited(ServerKind::Lishogi)
             .await
             .is_ok());
+    }
+
+    #[test]
+    fn parse_lichess_daily_puzzle_converts_pgn_to_valid_fen() {
+        let json: Value = serde_json::from_str(
+            r#"{
+                "game": {
+                    "id": "wpKO78RW",
+                    "pgn": "e4 e6 d4 d5 exd5 Qxd5 Nc3 Bb4 Bd2 Bxc3 Bxc3 Nf6 Nf3 Nc6 Be2 Ne4 O-O Nxc3 bxc3 O-O Qd3 Ne7 Ne5 Ng6 c4 Qd6 c5 Nxe5 cxd6 Nxd3 Bxd3 cxd6 Rab1 b6 Be4 Rb8 c3 d5 Bd3 Bd7 Rfe1 a5 Re3 f6 Rh3 h6 Re1 e5 Rh4 e4 Bc2 f5 Bb3 Be6 Re3 f4 Re2 Rbc8 Rc2 Ra8 Re2 a4 Bc2 b5 f3 e3 g3 fxg3 hxg3 Rxf3 Kg2 Raf8 Rf4 Rf2+"
+                },
+                "puzzle": {
+                    "id": "hXNHy",
+                    "rating": 1728,
+                    "solution": ["e2f2", "e3f2", "c2h7", "g8h7", "f4f8"]
+                }
+            }"#,
+        )
+        .unwrap();
+        let rec = parse_daily_puzzle_json(ServerKind::Lichess, &json).unwrap();
+        assert_eq!(rec.id, "hXNHy");
+        assert!(rec.initial_pos.contains(" w "));
+        let mut st = ChessMatchState::from_fen(&rec.initial_pos).unwrap();
+        assert!(st.apply_uci(&rec.solution_moves[0]).is_ok());
+    }
+
+    #[test]
+    fn parse_lishogi_daily_puzzle_applies_initial_sfen_and_initial_usi() {
+        let json: Value = serde_json::from_str(
+            r#"{
+                "game": { "sfen": "4k4/9/4P4/9/9/9/9/9/4K4 b G 1" },
+                "puzzle": {
+                    "id": "shg01",
+                    "rating": 1200,
+                    "initialSfen": "4k4/9/9/4P4/9/9/9/9/4K4 b G 1",
+                    "initialUsi": "5d5c",
+                    "solution": ["G*5b"]
+                }
+            }"#,
+        )
+        .unwrap();
+        let rec = parse_daily_puzzle_json(ServerKind::Lishogi, &json).unwrap();
+        assert_eq!(rec.id, "shg01");
+        assert!(rec.initial_pos.contains("4P4"));
+        let st = ShogiMatchState::from_sfen(&rec.initial_pos).unwrap();
+        // After Sente played 5d5c it's Gote's turn in this synthetic test fixture
+        assert_eq!(st.turn(), kiban_types::PlayerSide::Second);
     }
 }

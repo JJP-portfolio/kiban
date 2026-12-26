@@ -1,15 +1,22 @@
 use egui::{
     Align2, Color32, CornerRadius, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2,
 };
-use kiban_render::HydePalette;
-use kiban_types::{ClockSnapshot, GameKind, PlayerSide, QuickPoolPreset};
+use kiban_chess::ChessPiece;
+use kiban_render::{paint_icon, relative_luminance, HydePalette, SvgAssetCache, UiIcon};
+use kiban_types::{
+    ChessPieceStyle, ClockSnapshot, GameKind, PlayerSide, QuickPoolPreset, ShogiPieceStyle,
+};
 
 use crate::state::{BoardState, GameSession};
 
-/// Segmented game selector pill (`Ajedrez` | `Shogi`) styled to HyDE tokens.
+/// Segmented game selector pill (`Ajedrez` | `Shogi`) using real piece SVGs (zero broken glyphs).
+#[allow(clippy::too_many_arguments)]
 pub fn draw_game_switcher_pill(
     ui: &mut Ui,
+    cache: &mut SvgAssetCache,
     p: &HydePalette,
+    chess_style: ChessPieceStyle,
+    shogi_style: ShogiPieceStyle,
     active: GameKind,
     width: f32,
     height: f32,
@@ -37,10 +44,11 @@ pub fn draw_game_switcher_pill(
         Vec2::new(half_w, rect.height() - pad * 2.0),
     );
 
+    let ctx = ui.ctx().clone();
     let mut chosen = None;
     for (kind, sub_rect, label) in [
-        (GameKind::Chess, chess_rect, "♔  Ajedrez"),
-        (GameKind::Shogi, shogi_rect, "玉  Shogi"),
+        (GameKind::Chess, chess_rect, "Ajedrez"),
+        (GameKind::Shogi, shogi_rect, "Shogi"),
     ] {
         let resp = ui.interact(
             sub_rect,
@@ -57,11 +65,42 @@ pub fn draw_game_switcher_pill(
         };
         painter.rect_filled(sub_rect, CornerRadius::same(p.corner_radius), fill);
         let text_col = if is_active { p.accent_fg } else { p.fg_muted };
+        let icon_sz = (height * 0.56).clamp(16.0, 26.0);
+        let tex_opt = match kind {
+            GameKind::Chess => cache.get_chess_texture(&ctx, chess_style, "wN", 64),
+            GameKind::Shogi => cache.get_shogi_texture(&ctx, shogi_style, "0OU", 64),
+        };
+        let font = FontId::proportional((height * 0.40).clamp(13.0, 17.0));
+        let text_w = ui.fonts_mut(|f| {
+            f.layout_no_wrap(label.to_owned(), font.clone(), text_col)
+                .size()
+                .x
+        });
+        let start_x = sub_rect.center().x - (icon_sz + 7.0 + text_w) * 0.5;
+        let icon_rect = Rect::from_center_size(
+            Pos2::new(start_x + icon_sz * 0.5, sub_rect.center().y),
+            Vec2::splat(icon_sz),
+        );
+        if let Some(tex) = tex_opt {
+            painter.image(
+                tex.id(),
+                icon_rect,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        } else {
+            let icon = if kind == GameKind::Chess {
+                UiIcon::ChessKnight
+            } else {
+                UiIcon::ShogiKoma
+            };
+            paint_icon(&painter, icon_rect, icon, text_col);
+        }
         painter.text(
-            sub_rect.center(),
-            Align2::CENTER_CENTER,
+            Pos2::new(icon_rect.right() + 7.0, sub_rect.center().y),
+            Align2::LEFT_CENTER,
             label,
-            FontId::proportional((height * 0.40).clamp(13.0, 17.0)),
+            font,
             text_col,
         );
         if resp.clicked() && !is_active {
@@ -116,7 +155,6 @@ pub fn draw_quick_pool_card(
         p.fg_muted.gamma_multiply(0.75),
     );
 
-    // Primary tabular clock numeral
     let font_sz = if preset.clock_label.len() > 10 {
         20.0
     } else {
@@ -130,7 +168,6 @@ pub fn draw_quick_pool_card(
         p.fg_primary,
     );
 
-    // Calm subtitle with rated/casual state
     let mode_txt = if rated { "Puntuada" } else { "Amistosa" };
     painter.text(
         Pos2::new(rect.center().x, rect.center().y + 18.0),
@@ -151,11 +188,12 @@ pub fn draw_quick_pool_card(
     resp.clicked()
 }
 
-/// Secondary mode tile (`Contra la máquina`, `2 jugadores`, `Puzzles`, `En vivo`).
+/// Secondary mode tile (`Contra la máquina`, `2 jugadores`, `Puzzles`, `En vivo`) with vector icons.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_secondary_mode_card(
     ui: &mut Ui,
     p: &HydePalette,
-    glyph: &str,
+    icon: UiIcon,
     title: &str,
     subtitle: &str,
     active: bool,
@@ -191,14 +229,13 @@ pub fn draw_secondary_mode_card(
         if active {
             p.accent_primary
         } else {
-            p.accent_primary.gamma_multiply(0.22)
+            p.accent_primary.gamma_multiply(0.24)
         },
     );
-    painter.text(
-        badge_center,
-        Align2::CENTER_CENTER,
-        glyph,
-        FontId::proportional(15.0),
+    paint_icon(
+        &painter,
+        Rect::from_center_size(badge_center, Vec2::splat(17.0)),
+        icon,
         if active { p.accent_fg } else { p.border_active },
     );
 
@@ -220,16 +257,21 @@ pub fn draw_secondary_mode_card(
     resp.clicked()
 }
 
-/// Animated concentric matchmaking radar inside the same window.
+/// Animated concentric matchmaking radar inside the same window with real SVG piece emblem.
+#[allow(clippy::too_many_arguments)]
 pub fn draw_matchmaking_radar(
     ui: &mut Ui,
+    cache: &mut SvgAssetCache,
     p: &HydePalette,
+    chess_style: ChessPieceStyle,
+    shogi_style: ShogiPieceStyle,
     game: GameKind,
     preset_label: &str,
     subtitle: &str,
     elapsed_secs: u64,
 ) -> bool {
     let time = ui.input(|i| i.time) as f32;
+    let ctx = ui.ctx().clone();
     let mut cancelled = false;
 
     ui.vertical_centered(|ui| {
@@ -269,18 +311,31 @@ pub fn draw_matchmaking_radar(
                         painter.circle_stroke(center, radius, Stroke::new(2.2, col));
                     }
 
-                    painter.circle_filled(center, 22.0, p.accent_primary);
-                    painter.text(
-                        center,
-                        Align2::CENTER_CENTER,
-                        if game == GameKind::Chess {
-                            "♔"
-                        } else {
-                            "玉"
-                        },
-                        FontId::proportional(20.0),
-                        p.accent_fg,
-                    );
+                    painter.circle_filled(center, 24.0, p.accent_primary);
+                    let emblem_rect = Rect::from_center_size(center, Vec2::splat(30.0));
+                    let tex_opt = match game {
+                        GameKind::Chess => cache.get_chess_texture(&ctx, chess_style, "wN", 64),
+                        GameKind::Shogi => cache.get_shogi_texture(&ctx, shogi_style, "0OU", 64),
+                    };
+                    if let Some(tex) = tex_opt {
+                        painter.image(
+                            tex.id(),
+                            emblem_rect,
+                            Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    } else {
+                        paint_icon(
+                            &painter,
+                            emblem_rect,
+                            if game == GameKind::Chess {
+                                UiIcon::ChessKnight
+                            } else {
+                                UiIcon::ShogiKoma
+                            },
+                            p.accent_fg,
+                        );
+                    }
 
                     ui.add_space(6.0);
                     ui.label(
@@ -326,10 +381,12 @@ pub fn draw_matchmaking_radar(
     cancelled
 }
 
-/// Clean tabular clock card highlighting active turn and Byoyomi/low time.
+/// Clean tabular clock card with captured material icons (`+3`) and dynamic WCAG text contrast.
 pub fn draw_player_clock_card(
     ui: &mut Ui,
+    cache: &mut SvgAssetCache,
     p: &HydePalette,
+    chess_style: ChessPieceStyle,
     sess: &GameSession,
     side: PlayerSide,
     now_ms: u64,
@@ -358,19 +415,27 @@ pub fn draw_player_clock_card(
     } else {
         p.bg_card
     };
-    let fg = if is_turn {
-        if is_low {
-            Color32::WHITE
-        } else {
-            p.accent_fg
-        }
+    // Dynamic foreground contrast guarantees crisp readability on pastel themes (e.g. Catppuccin Mocha)
+    let fg = if relative_luminance(bg) > 0.35 {
+        Color32::from_rgb(20, 20, 26)
     } else {
-        p.fg_primary
+        Color32::from_rgb(250, 246, 238)
     };
     let sub_fg = if is_turn {
-        fg.gamma_multiply(0.85)
+        fg.gamma_multiply(0.84)
     } else {
         p.fg_muted
+    };
+
+    let (captured_roles, advantage) = match &sess.board {
+        BoardState::Chess { match_state, .. } => {
+            let mat = match_state.material_summary_at(sess.view_ply);
+            match side {
+                PlayerSide::First => (mat.captured_by_first, mat.net_points_first),
+                PlayerSide::Second => (mat.captured_by_second, -mat.net_points_first),
+            }
+        }
+        BoardState::Shogi { .. } => (Vec::new(), 0),
     };
 
     egui::Frame::NONE
@@ -384,14 +449,14 @@ pub fn draw_player_clock_card(
             },
         ))
         .corner_radius(CornerRadius::same(p.corner_radius))
-        .inner_margin(egui::Margin::symmetric(12, 10))
+        .inner_margin(egui::Margin::symmetric(12, 9))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
                     ui.label(
                         egui::RichText::new(side.label(sess.board.game_kind()))
-                            .size(11.5)
+                            .size(11.0)
                             .color(sub_fg),
                     );
                     let r = player.rating.map(|n| format!("  {n}")).unwrap_or_default();
@@ -401,6 +466,42 @@ pub fn draw_player_clock_card(
                             .strong()
                             .color(fg),
                     );
+                    if !captured_roles.is_empty() || advantage > 0 {
+                        let ctx = ui.ctx().clone();
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 1.0;
+                            let opp_side = side.opposite();
+                            for role in captured_roles.iter().take(10) {
+                                let key = ChessPiece {
+                                    side: opp_side,
+                                    role: *role,
+                                }
+                                .asset_key();
+                                if let Some(tex) =
+                                    cache.get_chess_texture(&ctx, chess_style, &key, 32)
+                                {
+                                    let (ir, _) =
+                                        ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+                                    ui.painter().image(
+                                        tex.id(),
+                                        ir,
+                                        Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                                        Color32::WHITE,
+                                    );
+                                }
+                            }
+                            if advantage > 0 {
+                                ui.add_space(4.0);
+                                ui.label(
+                                    egui::RichText::new(format!("+{advantage}"))
+                                        .monospace()
+                                        .size(11.5)
+                                        .strong()
+                                        .color(sub_fg),
+                                );
+                            }
+                        });
+                    }
                 });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.label(

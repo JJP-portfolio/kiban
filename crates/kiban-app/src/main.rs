@@ -9,6 +9,7 @@ use kiban_types::{GameKind, ThemePreference};
 pub struct LaunchOptions {
     pub initial_game: Option<GameKind>,
     pub theme_override: Option<ThemePreference>,
+    pub qa_demo_board: bool,
 }
 
 fn parse_launch_options() -> LaunchOptions {
@@ -19,6 +20,7 @@ fn parse_launch_options() -> LaunchOptions {
         match args[i].as_str() {
             "--chess" | "chess" => opts.initial_game = Some(GameKind::Chess),
             "--shogi" | "shogi" => opts.initial_game = Some(GameKind::Shogi),
+            "--qa-board" => opts.qa_demo_board = true,
             "--theme" => {
                 if let Some(val) = args.get(i + 1) {
                     opts.theme_override = ThemePreference::from_cli_str(val);

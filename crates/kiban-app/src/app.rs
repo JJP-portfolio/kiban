@@ -3,7 +3,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 
 use chrono::Utc;
 use egui::{CornerRadius, Key, RichText, Stroke, Ui, Vec2};
-use kiban_chess::ChessMatchState;
+use kiban_chess::{ChessMatchState, ChessOutcome};
 use kiban_engine::{discover_local_engines, LocalEngineSession};
 use kiban_protocol::client::epoch_millis_now;
 use kiban_protocol::{
@@ -11,15 +11,15 @@ use kiban_protocol::{
     TvStreamEvent,
 };
 use kiban_render::{
-    apply_hyde_theme_to_egui, draw_chess_board, draw_shogi_board, install_hyde_fonts,
-    ChessBoardInput, HydePalette, HydeThemeWatcher, ShogiBoardInput, SvgAssetCache,
+    apply_hyde_theme_to_egui, draw_chess_board, draw_shogi_board, icon_button, install_hyde_fonts,
+    ChessBoardInput, HydePalette, HydeThemeWatcher, ShogiBoardInput, SvgAssetCache, UiIcon,
 };
-use kiban_shogi::ShogiMatchState;
+use kiban_shogi::{ShogiMatchState, ShogiOutcome};
 use kiban_storage::{CredentialStore, Database, SavedGameRecord, UiPreferences};
 use kiban_types::{
-    AiChallengeRequest, ChessPieceStyle, ClockSnapshot, ColorChoice, EngineProfile, EngineProtocol,
-    GameKind, GameStatus, PlayerInfo, PlayerSide, PuzzleRecord, QuickPoolPreset, SeekRequest,
-    ServerKind, ShogiPieceStyle, SoundCue, ThemePreference,
+    AiChallengeRequest, ChessBoardSurface, ChessPieceStyle, ClockSnapshot, ColorChoice,
+    EngineProfile, EngineProtocol, GameKind, GameStatus, PlayerInfo, PlayerSide, PuzzleRecord,
+    QuickPoolPreset, SeekRequest, ServerKind, ShogiPieceStyle, SoundCue, ThemePreference,
 };
 use tokio::runtime::Runtime;
 use tokio_util::sync::CancellationToken;
@@ -101,6 +101,9 @@ impl KibanApp {
         install_hyde_fonts(&cc.egui_ctx);
         apply_hyde_theme_to_egui(&cc.egui_ctx, &palette);
 
+        let mut svg_cache = SvgAssetCache::default();
+        svg_cache.prewarm(&cc.egui_ctx, prefs.chess_style, prefs.shogi_style);
+
         let audio = AudioEngine::new();
         let (tx, rx) = mpsc::channel();
 
@@ -128,7 +131,7 @@ impl KibanApp {
             palette,
             theme_watcher,
             audio,
-            svg_cache: SvgAssetCache::default(),
+            svg_cache,
             tx,
             rx,
             active_game,
@@ -149,6 +152,7 @@ impl KibanApp {
                 list: puzzle_list,
                 active_idx: 0,
                 board: None,
+                orientation: PlayerSide::First,
                 step_idx: 0,
                 feedback: "Elegí un problema táctico para empezar.".into(),
             },
@@ -159,7 +163,34 @@ impl KibanApp {
         };
         app.load_puzzle_for_game(active_game);
 
-        // Auto-reconnect saved tokens from OS keyring / 0600 fallback
+        if launch.qa_demo_board {
+            app.open_local_game(active_game, None);
+            let demo_moves: &[&str] = match active_game {
+                GameKind::Chess => &[
+                    "e2e4", "e7e5", "g1f3", "b8c6", "f1c4", "g8f6", "f3g5", "d7d5", "e4d5",
+                ],
+                GameKind::Shogi => &["7g7f", "3c3d", "8h2b+", "3a2b", "B*5e"],
+            };
+            if let Some(sess) = app.active_session.as_mut() {
+                for &mv in demo_moves {
+                    let _ = apply_move_to_board(&mut sess.board, mv);
+                }
+                sess.view_ply = sess.board.ply_count();
+                sess.clock = ClockSnapshot {
+                    first_ms: 582_000,
+                    second_ms: 571_000,
+                    byoyomi_ms: if active_game == GameKind::Shogi {
+                        30_000
+                    } else {
+                        0
+                    },
+                    active_side: Some(sess.board.turn()),
+                    captured_at_ms: epoch_millis_now(),
+                    ..Default::default()
+                };
+            }
+        }
+
         for server in [ServerKind::Lichess, ServerKind::Lishogi] {
             if let Some(tok) = app.creds.load_token(server) {
                 app.verify_and_connect_token(server, tok, false);
@@ -523,6 +554,7 @@ impl KibanApp {
             title,
             origin,
             board,
+            optimistic_backup: None,
             view_ply: 0,
             orientation: PlayerSide::First,
             first_player: PlayerInfo {
@@ -568,6 +600,7 @@ impl KibanApp {
                 my_side: None,
             },
             board: new_board_state(server.game_kind()),
+            optimistic_backup: None,
             view_ply: 0,
             orientation: PlayerSide::First,
             first_player: PlayerInfo {
@@ -625,6 +658,7 @@ impl KibanApp {
                 game_id: String::new(),
             },
             board: new_board_state(server.game_kind()),
+            optimistic_backup: None,
             view_ply: 0,
             orientation: PlayerSide::First,
             first_player: PlayerInfo {
@@ -725,9 +759,24 @@ impl KibanApp {
                 server, game_id, ..
             } => {
                 if let Some(tok) = self.server_state(server).token.clone() {
+                    // Optimistic 0.0ms local move + instant RAM audio (rolls back on server error)
+                    let mut immediate_cue = None;
                     if let Some(sess) = self.active_session.as_mut() {
-                        sess.status_banner = format!("Enviando {mv_str}...");
+                        sess.optimistic_backup = Some(sess.board.clone());
+                        if let Ok(cue) = apply_move_to_board(&mut sess.board, &mv_str) {
+                            sess.view_ply = sess.board.ply_count();
+                            sess.clock.active_side = Some(sess.board.turn());
+                            sess.clock.captured_at_ms = epoch_millis_now();
+                            sess.status_banner = format!("Última: {mv_str}");
+                            immediate_cue = Some(cue);
+                        } else {
+                            sess.optimistic_backup = None;
+                        }
                     }
+                    if let Some(cue) = immediate_cue {
+                        self.audio.play(cue, self.prefs.muted);
+                    }
+
                     let http = self.http.clone();
                     let tx = self.tx.clone();
                     self.rt.spawn(async move {
@@ -741,6 +790,7 @@ impl KibanApp {
                 }
             }
             SessionOrigin::LocalHotseat | SessionOrigin::LocalEngine { .. } => {
+                let mut finish_cue = None;
                 let applied = self
                     .active_session
                     .as_mut()
@@ -749,6 +799,7 @@ impl KibanApp {
                     let trigger_engine = if let Some(sess) = self.active_session.as_mut() {
                         sess.view_ply = sess.board.ply_count();
                         sess.status_banner = format!("Última: {mv_str}");
+                        finish_cue = update_local_outcome(sess);
                         matches!(
                             sess.origin,
                             SessionOrigin::LocalEngine { human_side, .. }
@@ -758,6 +809,9 @@ impl KibanApp {
                         false
                     };
                     self.audio.play(cue, self.prefs.muted);
+                    if let Some(fc) = finish_cue {
+                        self.audio.play(fc, self.prefs.muted);
+                    }
                     self.save_active_session();
                     if trigger_engine {
                         self.request_engine_move();
@@ -813,7 +867,6 @@ impl KibanApp {
         if let Some(p) = self.puzzles.list.get(idx) {
             self.puzzles.active_idx = idx;
             self.puzzles.step_idx = 0;
-            self.puzzles.feedback = format!("{} — tu turno", p.title);
             self.puzzles.board = match p.game {
                 GameKind::Chess => {
                     ChessMatchState::from_fen(&p.initial_pos)
@@ -821,6 +874,7 @@ impl KibanApp {
                         .map(|m| BoardState::Chess {
                             match_state: m,
                             selected: None,
+                            premove: None,
                             pending_promotion: None,
                             arrows: Vec::new(),
                             arrow_drag_start: None,
@@ -835,6 +889,17 @@ impl KibanApp {
                             pending_promotion: None,
                         })
                 }
+            };
+            self.puzzles.orientation = self
+                .puzzles
+                .board
+                .as_ref()
+                .map(BoardState::turn)
+                .unwrap_or(PlayerSide::First);
+            self.puzzles.feedback = if self.puzzles.board.is_some() {
+                format!("{} — tu turno", p.title)
+            } else {
+                format!("No se pudo cargar la posición de '{}'.", p.title)
             };
         }
     }
@@ -863,7 +928,6 @@ impl KibanApp {
                         }
                         self.toast(format!("{} conectado: {name}", server.display_name()));
 
-                        // Execute queued matchmaking / AI intent immediately in 0 extra clicks
                         let should_run = match &self.pending_intent {
                             Some(PendingOnlineIntent::QuickSeek { req, .. }) => {
                                 req.server == server
@@ -968,18 +1032,27 @@ impl KibanApp {
                     mv,
                     error,
                 } => {
+                    let mut rolled_back = false;
                     if let Some(sess) = self.active_session.as_mut() {
                         if sess.id == session_id {
                             if let Some(err) = error {
-                                sess.status_banner = format!("Error al enviar {mv}: {err}");
-                            } else {
-                                sess.status_banner = format!("Última: {mv}");
+                                if let Some(backup) = sess.optimistic_backup.take() {
+                                    sess.board = backup;
+                                    sess.view_ply = sess.board.ply_count();
+                                    rolled_back = true;
+                                }
+                                sess.status_banner = format!("Jugada rechazada ({mv}): {err}");
                             }
                         }
+                    }
+                    if rolled_back {
+                        self.audio.play(SoundCue::Notify, self.prefs.muted);
+                        self.toast(format!("El servidor rechazó {mv}"));
                     }
                 }
                 AppEvent::EngineMove { session_id, result } => {
                     let mut cue_opt = None;
+                    let mut finish_cue = None;
                     if let Some(sess) = self.active_session.as_mut() {
                         if sess.id == session_id {
                             sess.engine_busy = false;
@@ -990,12 +1063,17 @@ impl KibanApp {
                                         if mv == "resign" {
                                             sess.status = GameStatus::Resign;
                                             sess.status_banner = "El motor se rindió".into();
+                                            finish_cue = Some(match sess.board.game_kind() {
+                                                GameKind::Chess => SoundCue::ChessVictory,
+                                                GameKind::Shogi => SoundCue::ShogiVictory,
+                                            });
                                         } else if let Ok(cue) =
                                             apply_move_to_board(&mut sess.board, &mv)
                                         {
                                             sess.view_ply = sess.board.ply_count();
                                             sess.status_banner = format!("Motor jugó: {mv}");
                                             cue_opt = Some(cue);
+                                            finish_cue = update_local_outcome(sess);
                                         }
                                     } else {
                                         sess.status_banner = format!("Sugerencia: {mv}");
@@ -1009,6 +1087,9 @@ impl KibanApp {
                     }
                     if let Some(cue) = cue_opt {
                         self.audio.play(cue, self.prefs.muted);
+                    }
+                    if let Some(fc) = finish_cue {
+                        self.audio.play(fc, self.prefs.muted);
                     }
                 }
                 AppEvent::DailyPuzzle { result } => match result {
@@ -1040,12 +1121,15 @@ impl KibanApp {
                 .and_then(|u| u.id.clone())
         });
         let mut play_cue: Option<SoundCue> = None;
+        let mut finish_cue: Option<SoundCue> = None;
         let mut finished = false;
+        let mut trigger_premove: Option<String> = None;
 
         if let Some(sess) = self.active_session.as_mut() {
             if sess.id != session_id {
                 return;
             }
+            let was_finished = sess.status.is_finished();
             match ev {
                 NormalizedGameStreamEvent::GameFull {
                     first_player,
@@ -1072,6 +1156,7 @@ impl KibanApp {
                     sess.winner = state.winner;
                     sess.first_draw_offer = state.first_draw_offer;
                     sess.second_draw_offer = state.second_draw_offer;
+                    sess.optimistic_backup = None;
                     rebuild_board_from_stream(
                         &mut sess.board,
                         &initial_pos,
@@ -1081,33 +1166,63 @@ impl KibanApp {
                     sess.status_banner = sess.status.display_es().to_owned();
                 }
                 NormalizedGameStreamEvent::GameState(state) => {
-                    let prev_ply = sess.board.ply_count();
-                    let init = sess.board.initial_pos().to_owned();
-                    rebuild_board_from_stream(&mut sess.board, &init, &state.moves.join(" "));
-                    let new_ply = sess.board.ply_count();
-                    if sess.view_ply == prev_ply {
-                        sess.view_ply = new_ply;
-                    }
-                    if new_ply > prev_ply {
-                        play_cue = Some(match &sess.board {
-                            BoardState::Chess { match_state, .. } => {
-                                if match_state.is_check_at(new_ply) {
-                                    SoundCue::ChessCheck
-                                } else if match_state.last_was_capture() {
-                                    SoundCue::ChessCapture
-                                } else {
-                                    SoundCue::ChessMove
+                    // Check if this stream event simply confirms our optimistic 0ms move
+                    let matches_local = sess.board.moves() == state.moves.as_slice();
+                    if matches_local {
+                        sess.optimistic_backup = None;
+                    } else {
+                        let prev_ply = sess.board.ply_count();
+                        let init = sess.board.initial_pos().to_owned();
+                        sess.optimistic_backup = None;
+                        rebuild_board_from_stream(&mut sess.board, &init, &state.moves.join(" "));
+                        let new_ply = sess.board.ply_count();
+                        if sess.view_ply == prev_ply {
+                            sess.view_ply = new_ply;
+                        }
+                        if new_ply > prev_ply {
+                            play_cue = Some(match &sess.board {
+                                BoardState::Chess { match_state, .. } => {
+                                    if match_state.is_check_at(new_ply) {
+                                        SoundCue::ChessCheck
+                                    } else if match_state.last_was_capture() {
+                                        SoundCue::ChessCapture
+                                    } else {
+                                        SoundCue::ChessMove
+                                    }
+                                }
+                                BoardState::Shogi { match_state, .. } => {
+                                    if match_state.last_was_capture() {
+                                        SoundCue::ShogiCapture
+                                    } else {
+                                        SoundCue::ShogiMove
+                                    }
+                                }
+                            });
+                            // Auto-fire queued Chess premove if it's now our turn
+                            if let (
+                                SessionOrigin::Online {
+                                    my_side: Some(ms), ..
+                                },
+                                BoardState::Chess {
+                                    match_state,
+                                    premove,
+                                    ..
+                                },
+                            ) = (&sess.origin, &mut sess.board)
+                            {
+                                if match_state.turn() == *ms && !state.status.is_finished() {
+                                    if let Some((from, to)) = premove.take() {
+                                        if let Ok(uci) =
+                                            match_state.validate_move_uci(from, to, None)
+                                        {
+                                            trigger_premove = Some(uci);
+                                        }
+                                    }
                                 }
                             }
-                            BoardState::Shogi { match_state, .. } => {
-                                if match_state.last_was_capture() {
-                                    SoundCue::ShogiCapture
-                                } else {
-                                    SoundCue::ShogiMove
-                                }
-                            }
-                        });
+                        }
                     }
+
                     sess.clock = state.clock;
                     sess.status = state.status;
                     sess.winner = state.winner;
@@ -1115,6 +1230,19 @@ impl KibanApp {
                     sess.second_draw_offer = state.second_draw_offer;
                     sess.status_banner = sess.status.display_es().to_owned();
                     finished = sess.status.is_finished();
+                    if finished && !was_finished {
+                        let my_side = match sess.origin {
+                            SessionOrigin::Online { my_side, .. } => my_side,
+                            _ => None,
+                        };
+                        let won = my_side.is_some() && my_side == sess.winner;
+                        finish_cue = Some(match (sess.board.game_kind(), won) {
+                            (GameKind::Chess, true) => SoundCue::ChessVictory,
+                            (GameKind::Chess, false) => SoundCue::ChessDefeat,
+                            (GameKind::Shogi, true) => SoundCue::ShogiVictory,
+                            (GameKind::Shogi, false) => SoundCue::ShogiDefeat,
+                        });
+                    }
                 }
                 NormalizedGameStreamEvent::ChatLine(msg) => {
                     sess.chat.push(msg);
@@ -1134,8 +1262,14 @@ impl KibanApp {
         if let Some(cue) = play_cue {
             self.audio.play(cue, self.prefs.muted);
         }
+        if let Some(fc) = finish_cue {
+            self.audio.play(fc, self.prefs.muted);
+        }
         if finished {
             self.save_active_session();
+        }
+        if let Some(pm) = trigger_premove {
+            self.apply_local_or_send_move(pm);
         }
     }
 
@@ -1210,8 +1344,6 @@ impl KibanApp {
         if ctx.egui_wants_keyboard_input() || self.show_settings || self.connect_prompt.is_some() {
             return;
         }
-
-        // Ctrl+N opens sibling OS window for native Hyprland tiling
         if ctx.input(|i| i.modifiers.command && i.key_pressed(Key::N)) {
             self.spawn_sibling_window();
             return;
@@ -1268,11 +1400,24 @@ impl KibanApp {
                 }
                 if ctx.input(|i| i.key_pressed(Key::Escape)) {
                     let back_home = if let Some(sess) = self.active_session.as_mut() {
-                        let had_sel = match &mut sess.board {
-                            BoardState::Chess { selected, .. } => selected.take().is_some(),
-                            BoardState::Shogi { selected, .. } => selected.take().is_some(),
+                        let cleared = match &mut sess.board {
+                            BoardState::Chess {
+                                selected,
+                                premove,
+                                pending_promotion,
+                                ..
+                            } => {
+                                pending_promotion.take().is_some()
+                                    || selected.take().is_some()
+                                    || premove.take().is_some()
+                            }
+                            BoardState::Shogi {
+                                selected,
+                                pending_promotion,
+                                ..
+                            } => pending_promotion.take().is_some() || selected.take().is_some(),
                         };
-                        !had_sel
+                        !cleared
                             && (sess.status.is_finished()
                                 || !matches!(sess.origin, SessionOrigin::Online { .. }))
                     } else {
@@ -1297,7 +1442,6 @@ impl eframe::App for KibanApp {
         let ctx = ui.ctx().clone();
         self.drain_events();
 
-        // Live HyDE theme hot-reload
         if let Some(new_palette) = self.theme_watcher.poll_reload(self.prefs.theme) {
             self.palette = new_palette;
             apply_hyde_theme_to_egui(&ctx, &self.palette);
@@ -1305,7 +1449,6 @@ impl eframe::App for KibanApp {
 
         self.handle_shortcuts(&ctx);
 
-        // Smooth animation pacing for radar & active clocks
         let wait_ms = if matches!(self.stage, WindowStage::Matchmaking { .. }) {
             33
         } else if matches!(self.stage, WindowStage::Arena) {
@@ -1338,7 +1481,7 @@ impl eframe::App for KibanApp {
             .frame(
                 egui::Frame::NONE
                     .fill(self.palette.bg_base)
-                    .inner_margin(egui::Margin::same(16)),
+                    .inner_margin(egui::Margin::same(14)),
             )
             .show(ui, |ui| match self.stage.clone() {
                 WindowStage::ModeSelect => self.draw_mode_select(ui, &ctx),
@@ -1352,7 +1495,10 @@ impl eframe::App for KibanApp {
                     ui.add_space((ui.available_height() * 0.14).max(16.0));
                     if draw_matchmaking_radar(
                         ui,
+                        &mut self.svg_cache,
                         &self.palette,
+                        self.prefs.chess_style,
+                        self.prefs.shogi_style,
                         server.game_kind(),
                         &preset_label,
                         &subtitle,
@@ -1378,7 +1524,7 @@ impl eframe::App for KibanApp {
 }
 
 impl KibanApp {
-    fn draw_top_bar(&mut self, ui: &mut Ui, ctx: &egui::Context) {
+    fn draw_top_bar(&mut self, ui: &mut Ui, _ctx: &egui::Context) {
         let p = self.palette.clone();
         egui::Panel::top("kiban_top_bar")
             .exact_size(48.0)
@@ -1390,13 +1536,13 @@ impl KibanApp {
             )
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    // Left slot: switcher on ModeSelect, or Back pill otherwise
                     if matches!(self.stage, WindowStage::ModeSelect) {
-                        if let Some(next_game) =
-                            draw_game_switcher_pill(ui, &p, self.active_game, 210.0, 32.0)
-                        {
-                            self.switch_game(next_game, ctx);
-                        }
+                        ui.label(
+                            RichText::new("Kiban 棋盤")
+                                .size(17.0)
+                                .strong()
+                                .color(p.fg_primary),
+                        );
                         ui.add_space(6.0);
                         if ui.available_width() > 540.0 {
                             egui::Frame::NONE
@@ -1404,30 +1550,31 @@ impl KibanApp {
                                 .corner_radius(CornerRadius::same(p.corner_radius))
                                 .inner_margin(egui::Margin::symmetric(10, 5))
                                 .show(ui, |ui| {
-                                    ui.label(
-                                        RichText::new(&p.theme_name)
-                                            .size(11.5)
-                                            .color(p.fg_muted),
-                                    );
+                                    let badge = if p.theme_name.starts_with("HyDE") {
+                                        p.theme_name.clone()
+                                    } else {
+                                        format!("HyDE · {}", p.theme_name)
+                                    };
+                                    ui.label(RichText::new(badge).size(11.5).color(p.fg_muted));
                                 });
                         }
                     } else {
-                        if ui
-                            .add(
-                                egui::Button::new(RichText::new("← Modos").size(13.0))
-                                    .min_size(Vec2::new(88.0, 32.0)),
-                            )
-                            .clicked()
+                        if icon_button(
+                            ui,
+                            UiIcon::BackArrow,
+                            Some("Modos"),
+                            Vec2::new(88.0, 32.0),
+                            p.fg_primary,
+                        )
+                        .clicked()
                         {
                             match self.stage.clone() {
                                 WindowStage::Matchmaking { server, .. } => {
                                     self.cancel_active_seek(server);
                                 }
                                 WindowStage::Arena => {
-                                    let needs_confirm = self
-                                        .active_session
-                                        .as_ref()
-                                        .is_some_and(|s| {
+                                    let needs_confirm =
+                                        self.active_session.as_ref().is_some_and(|s| {
                                             matches!(s.origin, SessionOrigin::Online { .. })
                                                 && !s.status.is_finished()
                                         });
@@ -1438,7 +1585,7 @@ impl KibanApp {
                                                 sess.confirm_leave_online = false;
                                             } else {
                                                 sess.confirm_leave_online = true;
-                                                self.toast("Volvé a tocar '← Modos' para salir (la partida sigue activa en el servidor).");
+                                                self.toast("Volvé a tocar 'Modos' para salir (la partida sigue en el servidor).");
                                             }
                                         }
                                     } else {
@@ -1461,30 +1608,35 @@ impl KibanApp {
                         }
                     }
 
-                    // Right slot: max 3 clean contextual pills
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add(
-                                egui::Button::new(RichText::new("⚙ Ajustes").size(12.5))
-                                    .min_size(Vec2::new(84.0, 32.0)),
-                            )
-                            .clicked()
+                        if icon_button(
+                            ui,
+                            UiIcon::SettingsGear,
+                            Some("Ajustes"),
+                            Vec2::new(88.0, 32.0),
+                            p.fg_primary,
+                        )
+                        .clicked()
                         {
                             self.show_settings = true;
                         }
 
                         if matches!(self.stage, WindowStage::ModeSelect) {
                             let sibling_lbl = match self.active_game {
-                                GameKind::Chess => "+ Shogi",
-                                GameKind::Shogi => "+ Ajedrez",
+                                GameKind::Chess => "Shogi",
+                                GameKind::Shogi => "Ajedrez",
                             };
-                            if ui
-                                .add(
-                                    egui::Button::new(RichText::new(sibling_lbl).size(12.5))
-                                        .min_size(Vec2::new(86.0, 32.0)),
-                                )
-                                .on_hover_text("Abrir segunda ventana nativa para mosaico en Hyprland (Ctrl+N)")
-                                .clicked()
+                            if icon_button(
+                                ui,
+                                UiIcon::PlusWindow,
+                                Some(sibling_lbl),
+                                Vec2::new(82.0, 32.0),
+                                p.fg_primary,
+                            )
+                            .on_hover_text(
+                                "Abrir segunda ventana nativa para mosaico en Hyprland (Ctrl+N)",
+                            )
+                            .clicked()
                             {
                                 self.spawn_sibling_window();
                             }
@@ -1492,11 +1644,8 @@ impl KibanApp {
                             let server = self.active_server();
                             let st = self.server_state(server);
                             let (dot, dot_col, label) = if st.connected {
-                                let name = st
-                                    .user
-                                    .as_ref()
-                                    .map(|u| u.name.as_str())
-                                    .unwrap_or("OK");
+                                let name =
+                                    st.user.as_ref().map(|u| u.name.as_str()).unwrap_or("OK");
                                 ("●", p.success, name.to_owned())
                             } else {
                                 (
@@ -1509,7 +1658,7 @@ impl KibanApp {
                                 .size(12.5)
                                 .color(if st.connected { p.fg_primary } else { dot_col });
                             if ui
-                                .add(egui::Button::new(text).min_size(Vec2::new(112.0, 32.0)))
+                                .add(egui::Button::new(text).min_size(Vec2::new(108.0, 32.0)))
                                 .clicked()
                             {
                                 if st.connected {
@@ -1519,20 +1668,27 @@ impl KibanApp {
                                 }
                             }
                         } else {
-                            let mute_lbl = if self.prefs.muted { "🔇" } else { "🔊" };
-                            if ui
-                                .add(
-                                    egui::Button::new(RichText::new(mute_lbl).size(13.0))
-                                        .min_size(Vec2::new(36.0, 32.0)),
-                                )
-                                .clicked()
+                            let sound_icon = if self.prefs.muted {
+                                UiIcon::SoundMuted
+                            } else {
+                                UiIcon::SoundOn
+                            };
+                            if icon_button(
+                                ui,
+                                sound_icon,
+                                None,
+                                Vec2::new(36.0, 32.0),
+                                p.fg_primary,
+                            )
+                            .on_hover_text("Silenciar / activar sonido")
+                            .clicked()
                             {
                                 self.prefs.muted = !self.prefs.muted;
                                 self.save_prefs();
                             }
                             if self.active_game == GameKind::Shogi {
                                 egui::ComboBox::from_id_salt("bar_shogi_style")
-                                    .width(104.0)
+                                    .width(126.0)
                                     .selected_text(self.prefs.shogi_style.label())
                                     .show_ui(ui, |ui| {
                                         for st in ShogiPieceStyle::ALL {
@@ -1549,12 +1705,28 @@ impl KibanApp {
                                         }
                                     });
                             } else {
+                                egui::ComboBox::from_id_salt("bar_chess_surface")
+                                    .width(114.0)
+                                    .selected_text(self.prefs.chess_surface.label())
+                                    .show_ui(ui, |ui| {
+                                        for sf in ChessBoardSurface::ALL {
+                                            if ui
+                                                .selectable_value(
+                                                    &mut self.prefs.chess_surface,
+                                                    sf,
+                                                    sf.label(),
+                                                )
+                                                .changed()
+                                            {
+                                                self.save_prefs();
+                                            }
+                                        }
+                                    });
                                 egui::ComboBox::from_id_salt("bar_chess_style")
-                                    .width(96.0)
+                                    .width(92.0)
                                     .selected_text(self.prefs.chess_style.label())
                                     .show_ui(ui, |ui| {
-                                        for st in [ChessPieceStyle::Cburnett, ChessPieceStyle::Merida]
-                                        {
+                                        for st in ChessPieceStyle::ALL {
                                             if ui
                                                 .selectable_value(
                                                     &mut self.prefs.chess_style,
@@ -1597,7 +1769,6 @@ impl KibanApp {
             ui.vertical_centered(|ui| {
                 ui.set_max_width(content_w);
 
-                // Ongoing games or incoming challenges banner (priority CTA)
                 let (ongoing, incoming) = {
                     let st = self.server_state(server);
                     (st.ongoing_games.clone(), st.incoming_challenges.clone())
@@ -1677,14 +1848,20 @@ impl KibanApp {
                 }
 
                 ui.add_space(10.0);
-                if let Some(next_game) =
-                    draw_game_switcher_pill(ui, &p, game, 340.0_f32.min(content_w), 46.0)
-                {
+                if let Some(next_game) = draw_game_switcher_pill(
+                    ui,
+                    &mut self.svg_cache,
+                    &p,
+                    self.prefs.chess_style,
+                    self.prefs.shogi_style,
+                    game,
+                    340.0_f32.min(content_w),
+                    48.0,
+                ) {
                     self.switch_game(next_game, ctx);
                 }
                 ui.add_space(18.0);
 
-                // Section header + Rated/Color toggles
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new("Emparejamiento rápido")
@@ -1707,7 +1884,6 @@ impl KibanApp {
                 });
                 ui.add_space(8.0);
 
-                // Responsive 3x2 (or 2x3 when compact) Quick Pairing Grid
                 let cols = if content_w < 600.0 { 2 } else { 3 };
                 let gap = 14.0;
                 let card_w = (content_w - gap * (cols as f32 - 1.0)) / cols as f32;
@@ -1739,30 +1915,34 @@ impl KibanApp {
 
                 ui.add_space(8.0);
 
-                // 4 secondary mode cards
                 let sec_cols = if content_w < 640.0 { 2 } else { 4 };
                 let sec_gap = 12.0;
                 let sec_w = (content_w - sec_gap * (sec_cols as f32 - 1.0)) / sec_cols as f32;
-                let sec_items: [(&str, &str, &str, bool); 4] = [
+                let sec_items: [(UiIcon, &str, &str, bool); 4] = [
                     (
-                        "🤖",
+                        UiIcon::BotCpu,
                         "Contra la máquina",
                         "Niveles 1–8 o local",
                         self.show_ai_panel,
                     ),
-                    ("⚔", "2 jugadores", "Mismo escritorio", false),
-                    ("★", "Puzzles", "Táctica diaria", false),
-                    ("◉", "En vivo", "Partidas destacadas", false),
+                    (
+                        UiIcon::LocalTwoPlayers,
+                        "2 jugadores",
+                        "Mismo escritorio",
+                        false,
+                    ),
+                    (UiIcon::PuzzleStar, "Puzzles", "Táctica diaria", false),
+                    (UiIcon::LiveTv, "En vivo", "Partidas destacadas", false),
                 ];
                 for (r_idx, chunk) in sec_items.chunks(sec_cols).enumerate() {
                     ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = sec_gap;
-                        for (c_idx, &(glyph, title, sub, active)) in chunk.iter().enumerate() {
+                        for (c_idx, &(icon, title, sub, active)) in chunk.iter().enumerate() {
                             let item_idx = r_idx * sec_cols + c_idx;
                             if draw_secondary_mode_card(
                                 ui,
                                 &p,
-                                glyph,
+                                icon,
                                 title,
                                 sub,
                                 active,
@@ -1780,7 +1960,6 @@ impl KibanApp {
                     ui.add_space(10.0);
                 }
 
-                // Inline AI selector drawer (when toggled)
                 if self.show_ai_panel {
                     let proto = match game {
                         GameKind::Chess => EngineProtocol::Uci,
@@ -1856,7 +2035,6 @@ impl KibanApp {
                     ui.add_space(10.0);
                 }
 
-                // Discreet collapsible row for custom clock / friend challenge
                 let toggle_lbl = if self.show_custom_panel {
                     "▾  Ocultar reloj personalizado y desafío directo"
                 } else {
@@ -2040,6 +2218,7 @@ impl KibanApp {
         let mut want_modes = false;
         let now_ms = epoch_millis_now();
         let chess_style = self.prefs.chess_style;
+        let chess_surface = self.prefs.chess_surface;
         let shogi_style = self.prefs.shogi_style;
         let show_guide = self.prefs.show_shogi_move_guide;
 
@@ -2062,14 +2241,22 @@ impl KibanApp {
                 SessionOrigin::LocalHotseat => true,
                 SessionOrigin::LiveTv { .. } => false,
             };
+        let allow_premove = is_online && !sess.status.is_finished() && !interactive;
 
         let compact = ui.available_width() < 760.0;
         if compact {
-            // Stacked responsive layout for half-screen tiling on 1360x768
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let top_side = sess.orientation.opposite();
                 let bot_side = sess.orientation;
-                draw_player_clock_card(ui, &p, sess, top_side, now_ms);
+                draw_player_clock_card(
+                    ui,
+                    &mut self.svg_cache,
+                    &p,
+                    chess_style,
+                    sess,
+                    top_side,
+                    now_ms,
+                );
                 ui.add_space(6.0);
                 ui.allocate_ui(
                     Vec2::new(ui.available_width(), ui.available_width().min(480.0)),
@@ -2082,14 +2269,24 @@ impl KibanApp {
                             sess.view_ply,
                             sess.orientation,
                             chess_style,
+                            chess_surface,
                             shogi_style,
                             show_guide,
                             interactive,
+                            allow_premove,
                         );
                     },
                 );
                 ui.add_space(6.0);
-                draw_player_clock_card(ui, &p, sess, bot_side, now_ms);
+                draw_player_clock_card(
+                    ui,
+                    &mut self.svg_cache,
+                    &p,
+                    chess_style,
+                    sess,
+                    bot_side,
+                    now_ms,
+                );
                 ui.add_space(8.0);
                 draw_arena_controls(
                     ui,
@@ -2119,9 +2316,11 @@ impl KibanApp {
                         sess.view_ply,
                         sess.orientation,
                         chess_style,
+                        chess_surface,
                         shogi_style,
                         show_guide,
                         interactive,
+                        allow_premove,
                     );
                 });
 
@@ -2133,49 +2332,67 @@ impl KibanApp {
                     .corner_radius(CornerRadius::same(p.corner_radius))
                     .inner_margin(egui::Margin::same(12))
                     .show(ui, |ui| {
-                        ui.set_width(sidebar_w - 24.0);
-                        ui.set_min_height((full_h - 24.0).max(240.0));
-                        let top_side = sess.orientation.opposite();
-                        let bot_side = sess.orientation;
+                        ui.vertical(|ui| {
+                            ui.set_width(sidebar_w - 24.0);
+                            ui.set_min_height((full_h - 24.0).max(240.0));
+                            let top_side = sess.orientation.opposite();
+                            let bot_side = sess.orientation;
 
-                        draw_player_clock_card(ui, &p, sess, top_side, now_ms);
-                        ui.add_space(6.0);
-                        ui.label(
-                            RichText::new(&sess.status_banner)
-                                .size(12.5)
-                                .color(p.fg_muted),
-                        );
-                        if let Some(ref eval) = sess.engine_eval {
-                            ui.label(
-                                RichText::new(format!("Evaluación: {eval}"))
-                                    .monospace()
-                                    .strong()
-                                    .color(p.border_active),
+                            draw_player_clock_card(
+                                ui,
+                                &mut self.svg_cache,
+                                &p,
+                                chess_style,
+                                sess,
+                                top_side,
+                                now_ms,
                             );
-                        }
-                        ui.add_space(6.0);
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(&sess.status_banner)
+                                    .size(12.5)
+                                    .color(p.fg_muted),
+                            );
+                            if let Some(ref eval) = sess.engine_eval {
+                                ui.label(
+                                    RichText::new(format!("Evaluación: {eval}"))
+                                        .monospace()
+                                        .strong()
+                                        .color(p.border_active),
+                                );
+                            }
+                            ui.add_space(6.0);
 
-                        let moves_h =
-                            (full_h - if is_online { 420.0 } else { 310.0 }).clamp(120.0, 340.0);
-                        draw_two_column_move_table(ui, &p, sess, moves_h);
-                        ui.add_space(8.0);
+                            let moves_h = (full_h - if is_online { 440.0 } else { 330.0 })
+                                .clamp(120.0, 340.0);
+                            draw_two_column_move_table(ui, &p, sess, moves_h);
+                            ui.add_space(8.0);
 
-                        draw_player_clock_card(ui, &p, sess, bot_side, now_ms);
-                        ui.add_space(10.0);
+                            draw_player_clock_card(
+                                ui,
+                                &mut self.svg_cache,
+                                &p,
+                                chess_style,
+                                sess,
+                                bot_side,
+                                now_ms,
+                            );
+                            ui.add_space(10.0);
 
-                        draw_arena_controls(
-                            ui,
-                            &p,
-                            sess,
-                            is_online,
-                            &mut do_engine_hint,
-                            &mut do_copy_text,
-                            &mut action_cmd,
-                            &mut want_rematch,
-                            &mut want_modes,
-                            &mut send_chat_msg,
-                            96.0,
-                        );
+                            draw_arena_controls(
+                                ui,
+                                &p,
+                                sess,
+                                is_online,
+                                &mut do_engine_hint,
+                                &mut do_copy_text,
+                                &mut action_cmd,
+                                &mut want_rematch,
+                                &mut want_modes,
+                                &mut send_chat_msg,
+                                96.0,
+                            );
+                        });
                     });
             });
         }
@@ -2269,12 +2486,13 @@ impl KibanApp {
         );
         ui.add_space(6.0);
 
-        let expected = self
+        let solution = self
             .puzzles
             .list
             .get(self.puzzles.active_idx)
-            .and_then(|pz| pz.solution_moves.get(self.puzzles.step_idx))
-            .cloned();
+            .map(|pz| pz.solution_moves.clone())
+            .unwrap_or_default();
+        let expected = solution.get(self.puzzles.step_idx).cloned();
 
         let mut attempt: Option<String> = None;
         if let Some(ref mut board) = self.puzzles.board {
@@ -2284,21 +2502,41 @@ impl KibanApp {
                 &p,
                 board,
                 board.ply_count(),
-                PlayerSide::First,
+                self.puzzles.orientation,
                 self.prefs.chess_style,
+                self.prefs.chess_surface,
                 self.prefs.shogi_style,
                 self.prefs.show_shogi_move_guide,
                 true,
+                false,
             );
         }
         if let Some(mv) = attempt {
             if expected.as_deref() == Some(mv.as_str()) {
+                let mut solved = false;
                 if let Some(ref mut b) = self.puzzles.board {
                     let _ = apply_move_to_board(b, &mv);
+                    self.puzzles.step_idx += 1;
+                    // Auto-play forced opponent reply in multi-move puzzles
+                    if self.puzzles.step_idx < solution.len() {
+                        let reply = &solution[self.puzzles.step_idx];
+                        if apply_move_to_board(b, reply).is_ok() {
+                            self.puzzles.step_idx += 1;
+                        }
+                    }
+                    solved = self.puzzles.step_idx >= solution.len();
                 }
-                self.puzzles.step_idx += 1;
-                self.puzzles.feedback = format!("¡Correcto! Jugaste {mv} ✓");
-                self.audio.play(SoundCue::Notify, self.prefs.muted);
+                if solved {
+                    self.puzzles.feedback = "¡Puzzle resuelto! ✓".into();
+                    let cue = match self.active_game {
+                        GameKind::Chess => SoundCue::ChessVictory,
+                        GameKind::Shogi => SoundCue::ShogiVictory,
+                    };
+                    self.audio.play(cue, self.prefs.muted);
+                } else {
+                    self.puzzles.feedback = format!("¡Bien! Jugaste {mv} — seguí buscando");
+                    self.audio.play(SoundCue::Notify, self.prefs.muted);
+                }
             } else {
                 self.puzzles.feedback = format!(
                     "No es esa ({mv}). Pista: {}",
@@ -2594,6 +2832,61 @@ impl KibanApp {
     }
 }
 
+fn update_local_outcome(sess: &mut GameSession) -> Option<SoundCue> {
+    match &sess.board {
+        BoardState::Chess { match_state, .. } => match match_state.outcome() {
+            ChessOutcome::InProgress => None,
+            ChessOutcome::Checkmate(winner) => {
+                sess.status = GameStatus::Mate;
+                sess.winner = Some(winner);
+                sess.status_banner =
+                    format!("¡Jaque mate! Ganan {}", winner.label(GameKind::Chess));
+                let human_won = match sess.origin {
+                    SessionOrigin::LocalEngine { human_side, .. } => winner == human_side,
+                    _ => true,
+                };
+                Some(if human_won {
+                    SoundCue::ChessVictory
+                } else {
+                    SoundCue::ChessDefeat
+                })
+            }
+            ChessOutcome::Stalemate => {
+                sess.status = GameStatus::Stalemate;
+                sess.status_banner = "Tablas por ahogado".into();
+                Some(SoundCue::Notify)
+            }
+            ChessOutcome::InsufficientMaterial => {
+                sess.status = GameStatus::Draw;
+                sess.status_banner = "Tablas por material insuficiente".into();
+                Some(SoundCue::Notify)
+            }
+        },
+        BoardState::Shogi { match_state, .. } => match match_state.outcome() {
+            ShogiOutcome::InProgress => None,
+            ShogiOutcome::Checkmate(winner) => {
+                sess.status = GameStatus::Mate;
+                sess.winner = Some(winner);
+                sess.status_banner = format!("¡Tsumi! Gana {}", winner.label(GameKind::Shogi));
+                let human_won = match sess.origin {
+                    SessionOrigin::LocalEngine { human_side, .. } => winner == human_side,
+                    _ => true,
+                };
+                Some(if human_won {
+                    SoundCue::ShogiVictory
+                } else {
+                    SoundCue::ShogiDefeat
+                })
+            }
+            ShogiOutcome::Repetition => {
+                sess.status = GameStatus::Draw;
+                sess.status_banner = "Tablas por repetición (Sennichite)".into();
+                Some(SoundCue::Notify)
+            }
+        },
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_board_widget(
     ui: &mut Ui,
@@ -2603,14 +2896,17 @@ fn render_board_widget(
     view_ply: usize,
     orientation: PlayerSide,
     chess_style: ChessPieceStyle,
+    chess_surface: ChessBoardSurface,
     shogi_style: ShogiPieceStyle,
     show_guide: bool,
     interactive: bool,
+    allow_premove: bool,
 ) -> Option<String> {
     match board {
         BoardState::Chess {
             match_state,
             selected,
+            premove,
             pending_promotion,
             arrows,
             arrow_drag_start,
@@ -2623,9 +2919,12 @@ fn render_board_widget(
                     view_ply,
                     orientation,
                     style: chess_style,
+                    surface: chess_surface,
                     palette,
                     interactive,
+                    allow_premove,
                     selected,
+                    premove,
                     pending_promotion,
                     arrows,
                     arrow_drag_start,
@@ -2672,21 +2971,62 @@ fn draw_arena_controls(
     send_chat_msg: &mut Option<(ServerKind, String, String)>,
     chat_height: f32,
 ) {
-    // Scrub & Flip bar
+    // Crisp vector playback & flip bar (zero tofu!)
     ui.horizontal(|ui| {
-        if ui.button("⟲").on_hover_text("Girar tablero (F)").clicked() {
+        if icon_button(
+            ui,
+            UiIcon::FlipBoard,
+            None,
+            Vec2::new(36.0, 32.0),
+            p.fg_primary,
+        )
+        .on_hover_text("Girar tablero (F)")
+        .clicked()
+        {
             sess.orientation = sess.orientation.opposite();
         }
-        if ui.button("|<").clicked() {
+        if icon_button(
+            ui,
+            UiIcon::FirstPly,
+            None,
+            Vec2::new(34.0, 32.0),
+            p.fg_primary,
+        )
+        .clicked()
+        {
             sess.view_ply = 0;
         }
-        if ui.button("<").clicked() {
+        if icon_button(
+            ui,
+            UiIcon::PrevPly,
+            None,
+            Vec2::new(34.0, 32.0),
+            p.fg_primary,
+        )
+        .clicked()
+        {
             sess.view_ply = sess.view_ply.saturating_sub(1);
         }
-        if ui.button(">").clicked() {
+        if icon_button(
+            ui,
+            UiIcon::NextPly,
+            None,
+            Vec2::new(34.0, 32.0),
+            p.fg_primary,
+        )
+        .clicked()
+        {
             sess.view_ply = (sess.view_ply + 1).min(sess.board.ply_count());
         }
-        if ui.button(">|").clicked() {
+        if icon_button(
+            ui,
+            UiIcon::LastPly,
+            None,
+            Vec2::new(34.0, 32.0),
+            p.fg_primary,
+        )
+        .clicked()
+        {
             sess.view_ply = sess.board.ply_count();
         }
     });
@@ -2717,19 +3057,40 @@ fn draw_arena_controls(
         server, game_id, ..
     } = &sess.origin
     {
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if sess.board.ply_count() < 2 && ui.button("Abortar").clicked() {
                 *action_cmd = Some((*server, game_id.clone(), "abort"));
             }
-            if ui.button("Tablas").clicked() {
+            if icon_button(
+                ui,
+                UiIcon::Handshake,
+                Some("Tablas"),
+                Vec2::new(82.0, 32.0),
+                p.fg_primary,
+            )
+            .clicked()
+            {
                 *action_cmd = Some((*server, game_id.clone(), "draw/yes"));
             }
-            let resign_lbl = if sess.confirm_resign {
-                RichText::new("¿Confirmar?").color(p.danger).strong()
+            let resign_col = if sess.confirm_resign {
+                p.danger
             } else {
-                RichText::new("Rendirse")
+                p.fg_primary
             };
-            if ui.button(resign_lbl).clicked() {
+            let resign_lbl = if sess.confirm_resign {
+                "¿Confirmar?"
+            } else {
+                "Rendirse"
+            };
+            if icon_button(
+                ui,
+                UiIcon::Flag,
+                Some(resign_lbl),
+                Vec2::new(92.0, 32.0),
+                resign_col,
+            )
+            .clicked()
+            {
                 if sess.confirm_resign {
                     *action_cmd = Some((*server, game_id.clone(), "resign"));
                     sess.confirm_resign = false;
@@ -2740,10 +3101,26 @@ fn draw_arena_controls(
         });
     } else if !is_online {
         ui.horizontal_wrapped(|ui| {
-            if ui.button("Pista motor").clicked() {
+            if icon_button(
+                ui,
+                UiIcon::SparkHint,
+                Some("Pista"),
+                Vec2::new(78.0, 32.0),
+                p.fg_primary,
+            )
+            .clicked()
+            {
                 *do_engine_hint = true;
             }
-            if ui.button("Copiar PGN/KIF").clicked() {
+            if icon_button(
+                ui,
+                UiIcon::Copy,
+                Some("PGN/KIF"),
+                Vec2::new(94.0, 32.0),
+                p.fg_primary,
+            )
+            .clicked()
+            {
                 *do_copy_text = Some(match &sess.board {
                     BoardState::Chess { match_state, .. } => match_state.to_pgn(
                         &sess.first_player.name,
@@ -2796,6 +3173,7 @@ fn new_board_state(game: GameKind) -> BoardState {
         GameKind::Chess => BoardState::Chess {
             match_state: ChessMatchState::new_startpos(),
             selected: None,
+            premove: None,
             pending_promotion: None,
             arrows: Vec::new(),
             arrow_drag_start: None,

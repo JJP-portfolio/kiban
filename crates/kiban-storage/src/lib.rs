@@ -3,8 +3,8 @@ use std::path::{Path, PathBuf};
 
 use directories::ProjectDirs;
 use kiban_types::{
-    ChessPieceStyle, EngineProfile, EngineProtocol, GameKind, PuzzleRecord, ServerKind,
-    ShogiPieceStyle, ThemePreference,
+    ChessBoardSurface, ChessPieceStyle, EngineProfile, EngineProtocol, GameKind, PuzzleRecord,
+    ServerKind, ShogiPieceStyle, ThemePreference,
 };
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -134,6 +134,8 @@ impl CredentialStore {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UiPreferences {
     pub chess_style: ChessPieceStyle,
+    #[serde(default)]
+    pub chess_surface: ChessBoardSurface,
     pub shogi_style: ShogiPieceStyle,
     pub show_shogi_move_guide: bool,
     pub muted: bool,
@@ -147,7 +149,8 @@ impl Default for UiPreferences {
     fn default() -> Self {
         Self {
             chess_style: ChessPieceStyle::Cburnett,
-            shogi_style: ShogiPieceStyle::TwoKanji,
+            chess_surface: ChessBoardSurface::MapleWood,
+            shogi_style: ShogiPieceStyle::TwoKanjiWood,
             show_shogi_move_guide: true,
             muted: false,
             theme: ThemePreference::AutoHyde,

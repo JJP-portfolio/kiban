@@ -138,6 +138,17 @@ pub enum ChessOutcome {
     InsufficientMaterial,
 }
 
+/// Captured material comparison relative to the standard starting army.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MaterialSummary {
+    /// Black pieces captured by White (`PlayerSide::First`), ordered Q/R/B/N/P.
+    pub captured_by_first: Vec<ChessRole>,
+    /// White pieces captured by Black (`PlayerSide::Second`), ordered Q/R/B/N/P.
+    pub captured_by_second: Vec<ChessRole>,
+    /// Net material score from White's perspective (`> 0` means White is ahead).
+    pub net_points_first: i32,
+}
+
 /// Complete chess match state with history stack for move scrubbing and PGN export.
 #[derive(Debug, Clone)]
 pub struct ChessMatchState {
@@ -345,6 +356,58 @@ impl ChessMatchState {
         Ok(san_str)
     }
 
+    /// Computes captured pieces and net material advantage at `ply`.
+    pub fn material_summary_at(&self, ply: usize) -> MaterialSummary {
+        let board = self.pos_at(ply).board();
+        let mut white_counts = [0i32; 5];
+        let mut black_counts = [0i32; 5];
+        let roles = [
+            (ChessRole::Queen, 1i32, 9i32),
+            (ChessRole::Rook, 2, 5),
+            (ChessRole::Bishop, 2, 3),
+            (ChessRole::Knight, 2, 3),
+            (ChessRole::Pawn, 8, 1),
+        ];
+        for sq in Square::ALL {
+            if let Some(piece) = board.piece_at(sq) {
+                let idx = match piece.role {
+                    Role::Queen => 0,
+                    Role::Rook => 1,
+                    Role::Bishop => 2,
+                    Role::Knight => 3,
+                    Role::Pawn => 4,
+                    Role::King => continue,
+                };
+                if piece.color == Color::White {
+                    white_counts[idx] += 1;
+                } else {
+                    black_counts[idx] += 1;
+                }
+            }
+        }
+        let mut captured_by_first = Vec::new();
+        let mut captured_by_second = Vec::new();
+        let mut white_pts = 0i32;
+        let mut black_pts = 0i32;
+        for (i, &(role, start_cnt, value)) in roles.iter().enumerate() {
+            let missing_black = (start_cnt - black_counts[i]).max(0);
+            let missing_white = (start_cnt - white_counts[i]).max(0);
+            for _ in 0..missing_black {
+                captured_by_first.push(role);
+            }
+            for _ in 0..missing_white {
+                captured_by_second.push(role);
+            }
+            white_pts += white_counts[i] * value;
+            black_pts += black_counts[i] * value;
+        }
+        MaterialSummary {
+            captured_by_first,
+            captured_by_second,
+            net_points_first: white_pts - black_pts,
+        }
+    }
+
     /// Exports the game to standard PGN text.
     pub fn to_pgn(&self, white: &str, black: &str, event: &str) -> String {
         let result = match self.outcome() {
@@ -381,21 +444,45 @@ impl ChessMatchState {
 
     /// Imports space-separated SAN moves from a simple PGN movetext body.
     pub fn from_san_sequence(initial_fen: &str, san_text: &str) -> Result<Self, ChessError> {
+        Self::from_san_sequence_up_to_ply(initial_fen, san_text, None)
+    }
+
+    /// Imports space-separated SAN moves up to `max_plies` (for puzzle reconstruction).
+    pub fn from_san_sequence_up_to_ply(
+        initial_fen: &str,
+        san_text: &str,
+        max_plies: Option<usize>,
+    ) -> Result<Self, ChessError> {
         let mut state = Self::from_fen(initial_fen)?;
+        let mut plies = 0usize;
         for tok in san_text.split_whitespace() {
-            if tok.ends_with('.') || matches!(tok, "1-0" | "0-1" | "1/2-1/2" | "*") {
+            if let Some(limit) = max_plies {
+                if plies >= limit {
+                    break;
+                }
+            }
+            let cleaned = tok.trim();
+            if cleaned.is_empty()
+                || cleaned.ends_with('.')
+                || matches!(cleaned, "1-0" | "0-1" | "1/2-1/2" | "*")
+            {
                 continue;
             }
-            let san: San = tok
-                .trim_end_matches(['+', '#'])
-                .parse()
-                .map_err(|e| ChessError::IllegalMove(format!("SAN {tok}: {e}")))?;
+            let san: San = if let Ok(sp) = cleaned.parse::<SanPlus>() {
+                sp.san
+            } else {
+                cleaned
+                    .trim_end_matches(['+', '#', '!', '?'])
+                    .parse()
+                    .map_err(|e| ChessError::IllegalMove(format!("SAN {cleaned}: {e}")))?
+            };
             let current = state.pos_at(state.ply_count());
             let mv = san
                 .to_move(current)
-                .map_err(|e| ChessError::IllegalMove(format!("SAN {tok}: {e}")))?;
+                .map_err(|e| ChessError::IllegalMove(format!("SAN {cleaned}: {e}")))?;
             let uci = UciMove::from_move(mv, CastlingMode::Standard).to_string();
             state.apply_uci(&uci)?;
+            plies += 1;
         }
         Ok(state)
     }
@@ -467,5 +554,21 @@ mod tests {
     fn san_roundtrip() {
         let game = ChessMatchState::from_san_sequence("startpos", "1. e4 e5 2. Nf3 Nc6").unwrap();
         assert_eq!(game.uci_moves, vec!["e2e4", "e7e5", "g1f3", "b8c6"]);
+    }
+
+    #[test]
+    fn lichess_daily_puzzle_pgn_parses_to_exact_tactical_position() {
+        // Real PGN from docs/references/specs/lichess-openapi/examples/puzzles-getDailyPuzzle.json.yaml
+        let pgn = "e4 e6 d4 d5 exd5 Qxd5 Nc3 Bb4 Bd2 Bxc3 Bxc3 Nf6 Nf3 Nc6 Be2 Ne4 O-O Nxc3 bxc3 O-O Qd3 Ne7 Ne5 Ng6 c4 Qd6 c5 Nxe5 cxd6 Nxd3 Bxd3 cxd6 Rab1 b6 Be4 Rb8 c3 d5 Bd3 Bd7 Rfe1 a5 Re3 f6 Rh3 h6 Re1 e5 Rh4 e4 Bc2 f5 Bb3 Be6 Re3 f4 Re2 Rbc8 Rc2 Ra8 Re2 a4 Bc2 b5 f3 e3 g3 fxg3 hxg3 Rxf3 Kg2 Raf8 Rf4 Rf2+";
+        let state = ChessMatchState::from_san_sequence("startpos", pgn).unwrap();
+        assert!(state
+            .validate_move_uci(
+                ChessSquare::new(4, 1).unwrap(),
+                ChessSquare::new(5, 1).unwrap(),
+                None
+            )
+            .is_ok());
+        let mat = state.material_summary_at(state.ply_count());
+        assert_eq!(mat.net_points_first, -2); // Black is up two pawns before e2f2
     }
 }

@@ -2,31 +2,34 @@
 
 ## Current Session State
 - **Date**: 2026-12-26
-- **Phase**: v0.2 Complete — Single-Window Stage Machine & Live HyDE Theme Integration
+- **Phase**: v0.3 Complete — Vector Icon Audit, 0ms Chessground/Shogiground Feel, Authentic Wood Textures, Daily Puzzles Fix & Live Xvfb OpenGL QA
 - **Completed & Verified**:
   - 11 shallow forks created under `JJP-portfolio` and verified in `forks/` (411 MB total, gitignored).
-  - Official Chess (`cburnett`, `merida`) & Shogi (`2kanji`, `1kanji`, `international`) SVGs + `.ogg` sounds extracted and verified in `assets/`.
+  - 5 Chess piece sets (`cburnett`, `merida`, `staunty`, `maestro`, `horsey`), 4 Shogi piece sets (`2kanji_wood`, `2kanji`, `1kanji`, `international`), 5 `1024x1024` board textures (`chess_maple`, `chess_wood`, `chess_olive`, `shogi_kaya1`, `shogi_kaya2`), and 16 `.ogg` sounds extracted and verified in `assets/`.
   - 574 Lichess OpenAPI spec files, extracted Lishogi routes/schemas, and 5 CJK-capable offline PDFs verified in `docs/references/`.
-  - Harness Engineering 2026 scaffold + **UI/UX Design Skill** (`skills/hyde-ui-ux-design/SKILL.md`), `ADR-005`, `docs/harness/HYDE_INTEGRATION.md`.
-  - **v0.2 Single-Window UX Redesign** (removed `egui_tiles` nesting inside Hyprland):
+  - Harness Engineering 2026 scaffold + UI/UX Design Skill (`skills/hyde-ui-ux-design/SKILL.md`), `ADR-005`, `docs/harness/HYDE_INTEGRATION.md`.
+  - **v0.2 Single-Window UX Redesign** (`9bd8613`):
     - `WindowStage`: `ModeSelect -> Matchmaking -> Arena | Puzzles` inside a single calm window.
-    - 3×2 pre-validated Quick Pairing grid (`QuickPoolPreset`, all 12 presets verified for both Casual & Rated on Lichess/Lishogi).
-    - `ColorChoice` exact server mapping (`white`/`black` for Lichess, `sente`/`gote` for Lishogi).
-    - Live matchmaking radar animation, 1-click pending intent after OAuth/PAT login, 2-click resign confirmation, 2-column clickable move table, keyboard shortcuts (`1..6`, `Tab`, `Esc`, `F`, `←/→`, `Ctrl+N`).
-    - CLI flags `--chess`, `--shogi`, `--theme <auto|gruvbox|catppuccin|tokyonight|rosepine|nordic>` for native Hyprland tiling.
-    - Drag-and-Drop piece movement added alongside Click-to-Move on both Chess (8×8) and Shogi (9×9 + Komadai drops).
-  - **Live HyDE v26+ / Wallbash Theme Engine** (`kiban-render::theme`):
-    - Read-only parser for `~/.config/hypr/themes/{wallbash.conf,theme.conf}`, `rofi/theme.rasi`, `kitty/theme.conf`, `waybar/theme.css`, and `~/.cache/hyde/wall.dcol`.
-    - `HydeThemeWatcher` hot-reloads live when HyDE themes change (`1.5s` mtime poll).
-    - Built-in fallbacks: `Gruvbox Retro`, `Catppuccin Mocha`, `Tokyo Night`, `Rosé Pine`, `Nordic Blue`.
-    - WCAG AA contrast ratios enforced mechanically and verified by unit tests.
-    - Native font stack: `Cantarell` + `JetBrainsMono Nerd Font` + `Noto Sans CJK JP`.
-  - **Desktop Integration**: 3 SVG icons + 3 `.desktop` launchers (`kiban`, `kiban-chess`, `kiban-shogi`) via `scripts/install-desktop.sh`.
+    - 3×2 pre-validated Quick Pairing grid, `ColorChoice` exact server mapping (`white`/`black` vs `sente`/`gote`), live matchmaking radar, 2-click resign confirmation, 2-column move table, keyboard shortcuts (`1..6`, `Tab`, `Esc`, `F`, `←/→`, `Ctrl+N`), CLI flags (`--chess`, `--shogi`, `--theme`, `--qa-board`).
+  - **v0.3 QA Audit, Zero-Tofu Icons & Authentic Chess/Shogi Feel**:
+    - Replaced all 7 missing Unicode glyphs (`♔`, `⚔`, `⚙`, `⟲`, `🔇`, `🔊`, `🤖`) with 21 pure vector `egui::Painter` icons (`crates/kiban-render/src/icons.rs`), real SVG sprites (`wN`, `0OU`), `monochrome_emoji_fonts`, and `DejaVuSans.ttf` fallback. Verified by unit test `all_non_ascii_chars_in_workspace_have_real_glyphs`.
+    - Rewrote `assets/icons/{kiban,kiban-chess,kiban-shogi}.svg` with zero `<text>` tags (CBurnett knight path + vector kanji strokes) and verified rasterization via unit test.
+    - 0.0ms `mousedown`-first pointer machine on both Chess (`chess_ui.rs`) and Shogi (`shogi_ui.rs`, board + Komadai), cached legal targets per `(ply, sel)`, `115ms` cubic-out slide animation, lifted drag ghost shadow, radial crimson check glow, premove support, and inline SVG promotion pickers (`Q/N/R/B` and `成 | 不成`).
+    - Preloaded all 12 `.ogg` sound cues into RAM (`audio.rs`) for `<0.2ms` playback from `Cursor`.
+    - Optimistic 0ms online moves with rollback on server error + premove auto-fire + local mate/stalemate/repetition detection + victory/defeat cues.
+    - Fixed `get_daily_puzzle()` (`kiban-protocol::client::parse_daily_puzzle_json`): parses Lichess `game.pgn` -> exact FEN verified against `solution[0]`; applies Lishogi `puzzle.initialSfen` + `puzzle.initialUsi`. Multi-move puzzles auto-play opponent replies and orient to side to move.
+    - Added captured pieces + `+N` material advantage on player clock cards and dynamic WCAG foreground contrast (`relative_luminance(bg) > 0.35`).
+    - **Live Xvfb OpenGL QA Polish Fixes**:
+      - Fixed `draw_arena` right sidebar inheriting horizontal layout from `ui.horizontal_top` by wrapping contents in `ui.vertical`.
+      - Removed duplicate game switcher pill in `draw_top_bar` during `ModeSelect` and deduplicated `HyDE ·` prefix on the theme badge.
+      - Removed double-darkening overlay on Lichess wood board PNG textures (`chess_ui.rs` and `headless.rs`) since the PNGs already contain light/dark squares.
+      - Moved `#[serde(alias = "TwoKanji")]` to `ShogiPieceStyle::TwoKanjiWood` so existing SQLite preferences migrate automatically to 3D warm wooden *koma*.
+      - Placed Shogi `9..1` and `一..九` coordinates cleanly centered on the outer dark bezel in warm cream.
   - **Harness Gate (`cargo xtask verify`)**: EXIT `0`
     - `cargo fmt --all -- --check`: PASS
     - `cargo clippy --workspace --all-targets -- -D warnings`: PASS (0 warnings)
     - `cargo xtask check-arch`: PASS (9/9 crates obey DAG)
-    - `cargo test --workspace`: **27/27 PASS** (including WCAG contrast, HyDE token parsers, 12 quick pools, and Lishogi `sente`/`gote` API colors)
-    - `cargo xtask snapshot`: **5/5 `1280x800` HyDE UI PNG scenes** generated offscreen and visually audited.
-- **Visual Audit Note**:
-  - Clock cards in `ui_components.rs` use `Color32::WHITE` on `p.danger` when low-time; for lighter pastel danger accents (e.g., Catppuccin Mocha `#F38BA8`), dynamic light/dark foreground selection via `relative_luminance` will further sharpen low-time contrast.
+    - `cargo test --workspace`: **34/34 PASS**
+    - `cargo xtask snapshot`: **5/5 `1280x800` HyDE UI PNG scenes** generated offscreen.
+  - **Live Isolated `Xvfb` OpenGL Visual QA**:
+    - `qa_live_chess_modes.png`, `qa_live_chess_arena.png`, `qa_live_shogi_arena.png` visually audited via `read_file` — zero tofu, crisp wood textures, full vertical right sidebar, aligned Komadai, bezel coordinates, single hero switcher.

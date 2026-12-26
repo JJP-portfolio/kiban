@@ -43,7 +43,7 @@ pub fn generate_all_snapshots(out_dir: &Path) -> Result<Vec<PathBuf>, String> {
         &mut pix2,
         &mut cache,
         &shogi,
-        ShogiPieceStyle::TwoKanji,
+        ShogiPieceStyle::TwoKanjiWood,
         &gruvbox,
         350.0,
         120.0,
@@ -87,7 +87,7 @@ pub fn generate_all_snapshots(out_dir: &Path) -> Result<Vec<PathBuf>, String> {
         &mut pix4,
         &mut cache,
         &shogi,
-        ShogiPieceStyle::TwoKanji,
+        ShogiPieceStyle::TwoKanjiWood,
         &gruvbox,
         175.0,
         78.0,
@@ -636,23 +636,39 @@ fn render_chess_scene(
 
     fill_rounded_rect(
         pix,
-        ox - 8.0,
-        oy - 8.0,
-        size + 16.0,
-        size + 16.0,
-        p.corner_radius as f32,
-        skia(p.chess_frame),
+        ox - 10.0,
+        oy - 10.0,
+        size + 20.0,
+        size + 20.0,
+        p.corner_radius as f32 + 2.0,
+        Color::from_rgba8(76, 52, 34, 255),
     );
     stroke_rounded_rect(
         pix,
-        ox - 8.0,
-        oy - 8.0,
-        size + 16.0,
-        size + 16.0,
-        p.corner_radius as f32,
+        ox - 10.0,
+        oy - 10.0,
+        size + 20.0,
+        size + 20.0,
+        p.corner_radius as f32 + 2.0,
         1.5,
         skia(p.border_subtle),
     );
+
+    let has_wood = if let Some(board_pix) = cache.get_board_pixmap("chess_maple") {
+        let sx = size / board_pix.width() as f32;
+        let sy = size / board_pix.height() as f32;
+        pix.draw_pixmap(
+            0,
+            0,
+            board_pix.as_ref(),
+            &PixmapPaint::default(),
+            Transform::from_scale(sx, sy).post_translate(ox, oy),
+            None,
+        );
+        true
+    } else {
+        false
+    };
 
     for row in 0..8u8 {
         for col in 0..8u8 {
@@ -661,15 +677,21 @@ fn render_chess_scene(
             let csq = ChessSquare::new(file, rank).unwrap();
             let is_light = (file + rank) % 2 == 1;
             let is_last = last.is_some_and(|(f, t)| f == csq || t == csq);
-            let color = match (is_light, is_last) {
-                (true, false) => skia(p.chess_light),
-                (false, false) => skia(p.chess_dark),
-                (true, true) => Color::from_rgba8(205, 206, 118, 255),
-                (false, true) => Color::from_rgba8(166, 162, 74, 255),
-            };
             let x = ox + col as f32 * sq;
             let y = oy + row as f32 * sq;
-            fill_rect(pix, x, y, sq, sq, color);
+            if has_wood {
+                if is_last {
+                    fill_rect(pix, x, y, sq, sq, Color::from_rgba8(155, 199, 0, 108));
+                }
+            } else {
+                let color = match (is_light, is_last) {
+                    (true, false) => skia(p.chess_light),
+                    (false, false) => skia(p.chess_dark),
+                    (true, true) => Color::from_rgba8(205, 206, 118, 255),
+                    (false, true) => Color::from_rgba8(166, 162, 74, 255),
+                };
+                fill_rect(pix, x, y, sq, sq, color);
+            }
 
             if let Some(piece) = state.piece_at(csq, state.ply_count()) {
                 let key = piece.asset_key();
@@ -743,7 +765,20 @@ fn render_shogi_board_with_komadai(
         1.5,
         skia(p.border_subtle),
     );
-    fill_rect(pix, bx, by, size, size, skia(p.shogi_wood));
+    if let Some(kaya_pix) = cache.get_board_pixmap("shogi_kaya1") {
+        let sx = size / kaya_pix.width() as f32;
+        let sy = size / kaya_pix.height() as f32;
+        pix.draw_pixmap(
+            0,
+            0,
+            kaya_pix.as_ref(),
+            &PixmapPaint::default(),
+            Transform::from_scale(sx, sy).post_translate(bx, by),
+            None,
+        );
+    } else {
+        fill_rect(pix, bx, by, size, size, skia(p.shogi_wood));
+    }
 
     if let Some((from_opt, to_sq)) = last {
         for sq in [from_opt, Some(to_sq)].into_iter().flatten() {

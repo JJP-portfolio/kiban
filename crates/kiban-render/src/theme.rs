@@ -519,6 +519,7 @@ pub fn install_hyde_fonts(ctx: &egui::Context) {
         PathBuf::from("/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"),
         PathBuf::from("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"),
     ];
+    let symbol_candidates = [PathBuf::from("/usr/share/fonts/TTF/DejaVuSans.ttf")];
 
     let mut prop_order: Vec<String> = Vec::new();
     let mut mono_order: Vec<String> = Vec::new();
@@ -547,6 +548,13 @@ pub fn install_hyde_fonts(ctx: &egui::Context) {
             .insert("hyde_cjk".into(), FontData::from_owned(bytes).into());
         prop_order.push("hyde_cjk".into());
         mono_order.push("hyde_cjk".into());
+    }
+    if let Some(bytes) = first_existing_bytes(&symbol_candidates) {
+        fonts
+            .font_data
+            .insert("hyde_symbols".into(), FontData::from_owned(bytes).into());
+        prop_order.push("hyde_symbols".into());
+        mono_order.push("hyde_symbols".into());
     }
 
     if !prop_order.is_empty() {
@@ -781,6 +789,51 @@ mod tests {
         assert_eq!(
             parse_css_define_color(css, "wb-act-bg"),
             Some(rgb(0x66, 0x8F, 0x31))
+        );
+    }
+
+    #[test]
+    fn all_non_ascii_chars_in_workspace_have_real_glyphs() {
+        let mut chars = std::collections::BTreeSet::new();
+        let crates_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../crates");
+        fn visit(dir: &Path, out: &mut std::collections::BTreeSet<char>) {
+            let Ok(rd) = std::fs::read_dir(dir) else {
+                return;
+            };
+            for entry in rd.flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    visit(&p, out);
+                } else if p.extension().and_then(|e| e.to_str()) == Some("rs") {
+                    if let Ok(txt) = std::fs::read_to_string(&p) {
+                        for ch in txt.chars() {
+                            if (ch as u32) > 127 {
+                                out.insert(ch);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        visit(&crates_dir, &mut chars);
+
+        let ctx = egui::Context::default();
+        install_hyde_fonts(&ctx);
+        let mut missing = Vec::new();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            ui.ctx().fonts_mut(|f| {
+                let fid = egui::FontId::proportional(16.0);
+                for &ch in &chars {
+                    if !f.has_glyph(&fid, ch) {
+                        missing.push(format!("U+{:04X} ({ch})", ch as u32));
+                    }
+                }
+            });
+        });
+        out.textures_delta.clear();
+        assert!(
+            missing.is_empty(),
+            "Missing glyphs in loaded egui fonts: {missing:?}"
         );
     }
 }

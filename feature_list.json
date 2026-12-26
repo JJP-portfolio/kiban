@@ -3,18 +3,19 @@
   "updated_at": "2026-12-26",
   "features": [
     { "id": "F01", "name": "Shallow forks ecosystem (11 repos on JJP-portfolio)", "status": "verified" },
-    { "id": "F02", "name": "Official SVG & OGG asset extraction", "status": "verified" },
+    { "id": "F02", "name": "Official SVG (5 chess + 4 shogi sets), 5 wood PNG textures & 16 OGG assets", "status": "verified" },
     { "id": "F03", "name": "Offline specs & 5 CJK PDFs", "status": "verified" },
     { "id": "F04", "name": "Harness Engineering 2026 scaffold + xtask check-arch", "status": "verified" },
-    { "id": "F05", "name": "kiban-types (domain core, clocks, Byoyomi, Board API guardrails, QuickPoolPreset, ColorChoice, ThemePreference)", "status": "verified" },
-    { "id": "F06", "name": "kiban-chess (shakmaty FEN/UCI/PGN rules)", "status": "verified" },
+    { "id": "F05", "name": "kiban-types (domain core, clocks, Byoyomi, Board API guardrails, QuickPoolPreset, ColorChoice, ChessBoardSurface, ThemePreference)", "status": "verified" },
+    { "id": "F06", "name": "kiban-chess (shakmaty FEN/UCI/PGN rules, material summary, PGN-to-ply parser)", "status": "verified" },
     { "id": "F07", "name": "kiban-shogi (SFEN/USI/Nifu/Uchifuzume/Komadai/KIF)", "status": "verified" },
-    { "id": "F08", "name": "kiban-protocol (OAuth2 PKCE + PAT + NDJSON Lichess/Lishogi + Live TV)", "status": "verified" },
+    { "id": "F08", "name": "kiban-protocol (OAuth2 PKCE + PAT + NDJSON Lichess/Lishogi + Live TV + fixed Daily Puzzles parser)", "status": "verified" },
     { "id": "F09", "name": "kiban-engine (async UCI/USI local subprocess manager)", "status": "verified" },
-    { "id": "F10", "name": "kiban-storage (keyring + 0600 fallback + bundled SQLite + theme/default_game prefs)", "status": "verified" },
-    { "id": "F11", "name": "kiban-render (HyDE live theme engine + WCAG guard + font loader + Drag-and-Drop 8x8/9x9 + 5 UI snapshots)", "status": "verified" },
-    { "id": "F12", "name": "kiban-app (Single-Window Stage Machine, Quick Pairing 3x2, Matchmaking Radar, Hyprland sibling tiling)", "status": "verified" },
+    { "id": "F10", "name": "kiban-storage (keyring + 0600 fallback + bundled SQLite + chess_surface/TwoKanjiWood migration)", "status": "verified" },
+    { "id": "F11", "name": "kiban-render (HyDE live theme engine + 21 vector UiIcons + 0ms mousedown boards + animations + wood textures + glyph/WCAG tests)", "status": "verified" },
+    { "id": "F12", "name": "kiban-app (Single-Window Stage Machine, RAM audio preload, optimistic online moves + premoves, --qa-board, Hyprland sibling tiling)", "status": "verified" },
     { "id": "F13", "name": "Publish clean repo to JJP-portfolio/kiban", "status": "verified" },
-    { "id": "F14", "name": "HyDE UI/UX design skill + ADR-005 + 3 .desktop launchers & SVG icons", "status": "verified" }
+    { "id": "F14", "name": "HyDE UI/UX design skill + ADR-005 + 3 pure-vector .desktop launchers & SVG icons", "status": "verified" },
+    { "id": "F15", "name": "Exhaustive v0.3 QA audit (zero-tofu, 34/34 tests, isolated Xvfb OpenGL live screenshot audit)", "status": "verified" }
   ]
 }

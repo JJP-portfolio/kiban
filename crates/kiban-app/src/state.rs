@@ -71,10 +71,12 @@ pub enum SessionOrigin {
 }
 
 /// Board variant state for the active session.
+#[derive(Clone)]
 pub enum BoardState {
     Chess {
         match_state: ChessMatchState,
         selected: Option<ChessSquare>,
+        premove: Option<(ChessSquare, ChessSquare)>,
         pending_promotion: Option<(ChessSquare, ChessSquare)>,
         arrows: Vec<(ChessSquare, ChessSquare)>,
         arrow_drag_start: Option<ChessSquare>,
@@ -129,6 +131,8 @@ pub struct GameSession {
     pub title: String,
     pub origin: SessionOrigin,
     pub board: BoardState,
+    /// Rollback snapshot held during optimistic online move execution (0ms local feel).
+    pub optimistic_backup: Option<BoardState>,
     pub view_ply: usize,
     pub orientation: PlayerSide,
     pub first_player: PlayerInfo,
@@ -258,6 +262,7 @@ pub struct PuzzleState {
     pub list: Vec<PuzzleRecord>,
     pub active_idx: usize,
     pub board: Option<BoardState>,
+    pub orientation: PlayerSide,
     pub step_idx: usize,
     pub feedback: String,
 }

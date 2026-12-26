@@ -2235,6 +2235,8 @@ dependencies = [
  "base64",
  "futures-util",
  "getrandom 0.4.4",
+ "kiban-chess",
+ "kiban-shogi",
  "kiban-types",
  "open",
  "reqwest",
